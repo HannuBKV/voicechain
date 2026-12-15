@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""voicechain - manage the VoiceChain PipeWire microphone and its profiles.
+
+The chain itself is a PipeWire filter-chain service drop-in.  Profiles are
+plain PipeWire config files with two placeholders: @LIBS@ (the bundled LADSPA
+plugins) and @TARGET@ (the physical microphone node to capture from).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+LIB_DIR = ROOT / "lib"
+PROFILE_DIR = ROOT / "profiles"
+STATE_FILE = ROOT / ".state.json"
+CONF_DIR = Path.home() / ".config" / "pipewire" / "filter-chain.conf.d"
+ACTIVE = CONF_DIR / "90-voicechain.conf"
+SERVICE = "filter-chain.service"
+SOURCE_NAME = "voicechain_source"
+
+
+# -------------------------------------------------------------------------- helpers
+
+
+def pw_env() -> dict:
+    env = os.environ.copy()
+    if not env.get("XDG_RUNTIME_DIR"):
+        candidate = f"/run/user/{os.getuid()}"
+        if os.path.isdir(candidate):
+            env["XDG_RUNTIME_DIR"] = candidate
+    return env
+
+
+def run(cmd: list[str], timeout: int = 10) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, env=pw_env(), timeout=timeout)
+
+
+def load_state() -> dict:
+    try:
+        return json.loads(STATE_FILE.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def save_state(state: dict) -> None:
+    tmp = STATE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2) + "\n")
+    os.replace(tmp, STATE_FILE)
+
+
+def nodes() -> list[dict]:
+    try:
+        data = json.loads(run(["pw-dump"]).stdout)
+    except (json.JSONDecodeError, subprocess.SubprocessError):
+        return []
+    out = []
+    for obj in data:
+        if obj.get("type") != "PipeWire:Interface:Node":
+            continue
+        props = obj.get("info", {}).get("props", {})
+        virtual = props.get("node.virtual", False)
+        out.append(
+            {
+                "id": obj.get("id"),
+                "name": props.get("node.name", ""),
+                "desc": props.get("node.description", ""),
+                "class": props.get("media.class", ""),
+                "virtual": virtual in (True, "true"),
+                "state": obj.get("info", {}).get("state", ""),
+            }
+        )
+    return out
+
+
+def sources(include_virtual: bool = False) -> list[dict]:
+    items = [
+        n
+        for n in nodes()
+        if n["class"] == "Audio/Source"
+        and (include_virtual or (not n["virtual"] and n["name"] != SOURCE_NAME))
+    ]
+    return sorted(items, key=lambda n: n["name"])
+
+
+def default_source() -> str | None:
+    out = run(["pw-metadata", "-n", "default", "0"]).stdout
+    for line in out.splitlines():
+        if "key:'default.audio.source'" not in line:
+            continue
+        match = re.search(r"value:'(\{.*?\})'", line)
+        if match:
+            try:
+                return json.loads(match.group(1)).get("name")
+            except json.JSONDecodeError:
+                pass
+    return None
+
+
+def has_node(name: str) -> dict | None:
+    for n in nodes():
+        if n["name"] == name:
+            return n
+    return None
+
+
+def wait_for_node(name: str, present: bool, timeout: float = 4.0) -> dict | None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        node = has_node(name)
+        if bool(node) == present:
+            return node
+        time.sleep(0.25)
+    return has_node(name) if present else (None if not present else has_node(name))
+
+
+def resolve_profile(name: str) -> Path:
+    path = PROFILE_DIR / f"{name}.conf"
+    if not path.is_file():
+        available = ", ".join(p.stem for p in sorted(PROFILE_DIR.glob("*.conf")))
+        die(f"unknown profile '{name}' (available: {available})")
+    return path
+
+
+def read_profile_meta(path: Path) -> str:
+    for line in path.read_text().splitlines()[:6]:
+        if line.startswith("# Desc:"):
+            return line.split(":", 1)[1].strip()
+    return ""
+
+
+def resolve_mic(explicit: str | None, state: dict) -> str:
+    sources_list = sources()
+    if not sources_list:
+        die("no physical input source found in PipeWire (is the mic plugged in?)")
+
+    def find(needle: str) -> list[dict]:
+        low = needle.lower()
+        return [
+            n
+            for n in sources_list
+            if n["name"] == needle
+            or str(n["id"]) == needle
+            or low in n["name"].lower()
+            or low in (n["desc"] or "").lower()
+        ]
+
+    if explicit:
+        matches = find(explicit)
+        if not matches:
+            die(f"no input source matches '{explicit}' (see: voicechain devices)")
+        if len(matches) > 1:
+            names = "\n  ".join(f"{n['id']}  {n['name']}  — {n['desc']}" for n in matches)
+            die(f"'{explicit}' is ambiguous; pick one node name or id:\n  {names}")
+        return matches[0]["name"]
+
+    default = default_source()
+    if default and default != SOURCE_NAME and any(n["name"] == default for n in sources_list):
+        return default
+
+    saved = state.get("mic")
+    if saved and any(n["name"] == saved for n in sources_list):
+        return saved
+
+    lines = "\n  ".join(f"{n['id']}  {n['name']}  — {n['desc']}" for n in sources_list)
+    die(f"could not pick a microphone automatically; pass --mic:\n  {lines}")
+
+
+def restart_service() -> None:
+    result = run(["systemctl", "--user", "restart", SERVICE], timeout=15)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        die(f"systemctl --user restart {SERVICE} failed: {detail}")
+
+
+def journal_tail(lines: int = 8) -> str:
+    result = run(["journalctl", "--user", "-u", SERVICE, "-n", str(lines), "--no-pager"])
+    return result.stdout.strip()
+
+
+# -------------------------------------------------------------------------- commands
+
+
+def cmd_list(_args) -> int:
+    for path in sorted(PROFILE_DIR.glob("*.conf")):
+        desc = read_profile_meta(path)
+        print(f"{path.stem:<16} {desc}")
+    return 0
+
+
+def cmd_devices(_args) -> int:
+    default = default_source()
+    for n in sources():
+        mark = "*" if n["name"] == default else " "
+        print(f"{mark} {n['id']:>4}  {n['name']}  — {n['desc']}  [{n['state']}]")
+    return 0
+
+
+def cmd_use(args) -> int:
+    profile_path = resolve_profile(args.profile)
+    state = load_state()
+    mic = resolve_mic(args.mic, state)
+
+    text = profile_path.read_text()
+    text = text.replace("@LIBS@", str(LIB_DIR)).replace("@TARGET@", mic)
+    if re.search(r"@[A-Z_]+@", text):
+        die(f"profile {profile_path.name} still has unresolved placeholders")
+
+    CONF_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = ACTIVE.with_suffix(".conf.tmp")
+    tmp.write_text(text)
+    os.replace(tmp, ACTIVE)
+
+    restart_service()
+    node = wait_for_node(SOURCE_NAME, present=True)
+    state.update({"profile": profile_path.stem, "mic": mic})
+    save_state(state)
+
+    if not node:
+        die(
+            "filter-chain restarted but 'VoiceChain Mic' did not appear.\n"
+            f"Last service log:\n{journal_tail(10)}"
+        )
+    target = has_node(mic)
+    print(f"Profile : {profile_path.stem}")
+    print(f"Mic     : {mic}")
+    print(f"Source  : VoiceChain Mic (node id {node['id']})")
+    if not target:
+        print("Warning : the target microphone is not in PipeWire right now.", file=sys.stderr)
+    print("Pick 'VoiceChain Mic' as the microphone in calls/streaming apps.")
+    return 0
+
+
+def cmd_off(_args) -> int:
+    if ACTIVE.exists() or ACTIVE.is_symlink():
+        ACTIVE.unlink()
+    restart_service()
+    wait_for_node(SOURCE_NAME, present=False)
+    state = load_state()
+    state["profile"] = None
+    save_state(state)
+    print("VoiceChain disabled (system filter-chain service keeps running idle).")
+    return 0
+
+
+def cmd_status(_args) -> int:
+    state = load_state()
+    node = has_node(SOURCE_NAME)
+    print(f"Profile : {state.get('profile') or '(none)'}")
+    print(f"Mic     : {state.get('mic') or '(none)'}")
+    if node:
+        print(f"Source  : VoiceChain Mic (node id {node['id']}, state {node['state']})")
+    else:
+        print("Source  : not active")
+    config_ok = ACTIVE.exists() or ACTIVE.is_symlink()
+    print(f"Config  : {'present' if config_ok else 'absent'} ({ACTIVE})")
+    default = default_source()
+    print(f"Default : {default or '(none)'}")
+    return 0
+
+
+def cmd_default(args) -> int:
+    state = load_state()
+    node = has_node(SOURCE_NAME)
+    if args.action == "on":
+        if not node:
+            die("VoiceChain Mic is not active; run 'voicechain use <profile>' first")
+        current = default_source()
+        if current and current != SOURCE_NAME:
+            state["prev_default"] = current
+        result = run(["wpctl", "set-default", str(node["id"])])
+        if result.returncode != 0:
+            die(f"wpctl set-default failed: {(result.stderr or result.stdout).strip()}")
+        save_state(state)
+        print(f"System default input -> VoiceChain Mic (node id {node['id']})")
+        print("Restore with: voicechain default off")
+        return 0
+
+    # action == "off"
+    previous = state.get("prev_default")
+    sources_list = sources()
+    target = next((n for n in sources_list if n["name"] == previous), None)
+    if not target and sources_list:
+        target = sources_list[0]
+    if not target:
+        die("no physical input source to restore as default")
+    result = run(["wpctl", "set-default", str(target["id"])])
+    if result.returncode != 0:
+        die(f"wpctl set-default failed: {(result.stderr or result.stdout).strip()}")
+    state.pop("prev_default", None)
+    save_state(state)
+    print(f"System default input -> {target['desc']} (node id {target['id']})")
+    return 0
+
+
+def die(message: str) -> "NoReturn":  # type: ignore[name-defined]
+    print(f"voicechain: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+# -------------------------------------------------------------------------- entry point
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog="voicechain",
+        description="Switch VoiceChain microphone profiles (PipeWire + RNNoise + EQ + dynamics).",
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    sub.add_parser("list", help="list available voice profiles").set_defaults(func=cmd_list)
+    sub.add_parser("devices", help="list physical input sources").set_defaults(func=cmd_devices)
+    sub.add_parser("status", help="show active profile, mic and virtual source").set_defaults(
+        func=cmd_status
+    )
+    sub.add_parser("off", help="disable the virtual microphone").set_defaults(func=cmd_off)
+
+    p_use = sub.add_parser("use", help="activate a profile and bind it to a microphone")
+    p_use.add_argument("profile", help="profile name (see 'voicechain list')")
+    p_use.add_argument("--mic", help="microphone node name, id or substring (default: current/saved)")
+    p_use.set_defaults(func=cmd_use)
+
+    p_default = sub.add_parser("default", help="make VoiceChain Mic the system default input (or undo)")
+    p_default.add_argument("action", choices=["on", "off"])
+    p_default.set_defaults(func=cmd_default)
+
+    args = parser.parse_args()
+    if not getattr(args, "func", None):
+        return cmd_status(args)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

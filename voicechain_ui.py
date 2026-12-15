@@ -344,7 +344,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("JSON body must be an object")
         return data
 
-    def serve_static(self, path: str) -> None:
+    def serve_static(self, path: str, cache: str = "no-store") -> None:
         rel = "index.html" if path in ("/", "") else path.lstrip("/")
         candidate = (UI_DIR / rel).resolve()
         if UI_DIR.resolve() not in candidate.parents and candidate != UI_DIR.resolve():
@@ -360,11 +360,12 @@ class Handler(BaseHTTPRequestHandler):
             ".js": "application/javascript; charset=utf-8",
             ".svg": "image/svg+xml",
             ".png": "image/png",
+            ".ico": "image/x-icon",
         }.get(candidate.suffix, "application/octet-stream")
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(data)
 
@@ -379,6 +380,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "meter": METERS.poll()})
             elif parsed.path.startswith("/api/"):
                 self.send_json({"ok": False, "error": "unknown endpoint"}, 404)
+            elif parsed.path in ("/favicon.ico", "/favicon.svg", "/apple-touch-icon.png"):
+                files = {
+                    "/favicon.ico": "/favicon.ico",
+                    "/favicon.svg": "/favicon.svg",
+                    "/apple-touch-icon.png": "/favicon-180.png",
+                }
+                self.serve_static(files[parsed.path], cache="public, max-age=86400")
             else:
                 self.serve_static(parsed.path)
         except Exception as exc:  # noqa: BLE001

@@ -188,13 +188,14 @@ voicechain/
 ├── voicechain              # CLI (symlinked to ~/.local/bin/voicechain)
 ├── voicechain_lib.py       # JSON schema, profile store, config renderer
 ├── voicechain_ui.py        # control-panel server (stdlib http.server, :17820)
-├── ui/                     # index.html, style.css, app.js
+├── ui/                     # index.html, style.css, app.js, favicon.svg, favicon-32/180/512.png, favicon.ico
 ├── systemd/voicechain-ui.service.in
 ├── desktop/voicechain.desktop
 ├── deploy/nginx-voicechain.conf   # optional http://voicechain vhost
 ├── lib/                    # third-party LADSPA plugins, fetched by the installer (not committed)
 ├── scripts/fetch-plugins.sh      # werman RNNoise v1.22 + SWH compressor/limiter/gate (sha256 pinned)
 ├── scripts/fetch-deepfilter.sh   # DeepFilterNet LADSPA v0.5.6 (sha256 pinned)
+├── scripts/build_favicon.py      # rasterises favicon.svg -> PNGs + 4-size ICO (Pillow)
 ├── profiles/               # *.json: voice-studio, voice-clean, voice-broadcast, voice-bypass (+ custom)
 ├── docs/voicechain-ui.png  # control panel screenshot
 ├── LICENSE                 # MIT

@@ -40,21 +40,8 @@ html, body {
 .brand { display: flex; align-items: center; gap: 12px; }
 
 .logo {
-  width: 34px; height: 34px; border-radius: 10px;
-  background: linear-gradient(135deg, #3b1e52, #7a2d63 60%, #a34d8a);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  position: relative;
-}
-.logo::after {
-  content: ""; position: absolute; inset: 9px 11px;
-  border-radius: 6px 6px 9px 9px;
-  border: 1.5px solid rgba(255, 255, 255, 0.65);
-  border-top: 0;
-}
-.logo::before {
-  content: ""; position: absolute; left: 50%; top: 6px; width: 1.5px; height: 8px;
-  background: rgba(255, 255, 255, 0.65); transform: translateX(-50%);
-  border-radius: 1px;
+  width: 36px; height: 36px; border-radius: 10px;
+  display: block; flex: 0 0 36px;
 }
 
 h1 { font-size: 19px; font-weight: 650; margin: 0; letter-spacing: 0.2px; }

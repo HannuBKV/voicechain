@@ -4,7 +4,7 @@ After=pipewire.service filter-chain.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 %h/Documents/voicechain/voicechain_ui.py
+ExecStart=/usr/bin/python3 @ROOT@/voicechain_ui.py
 Environment=VOICECHAIN_UI_PORT=17820
 Restart=on-failure
 RestartSec=2

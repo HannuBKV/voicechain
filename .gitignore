@@ -1,4 +1,6 @@
 .state.json
 __pycache__/
 *.pyc
-lib/libdeep_filter_ladspa.so
+.cache/
+lib/*.so
+!lib/.gitkeep

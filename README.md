@@ -15,19 +15,39 @@ physical mic ──► DeepFilterNet3 / RNNoise ──► param EQ (high-pass + 
                                                                                                                      (Audio/Source)
 ```
 
+## Install
+
+Tested on Ubuntu 26.04 with PipeWire 1.6.2; needs `python3` ≥ 3.11, `curl`,
+`unzip`, and (for the SWH plugin package) `apt-get`/`dpkg-deb`. Clone anywhere and
+run the installer as your user (no root):
+
+```bash
+git clone https://github.com/HannuBKV/voicechain.git ~/Documents/voicechain
+cd ~/Documents/voicechain
+./install.sh
+```
+
+`install.sh` downloads the third-party LADSPA plugins into `lib/` (they are not
+committed — see `THIRD_PARTY_NOTICES.md`), symlinks `voicechain` into
+`~/.local/bin`, installs and starts the `voicechain-ui.service` user unit and the
+**VoiceChain Control** desktop launcher. Then open **http://127.0.0.1:17820** and
+pick a profile; `voicechain use voice-studio` does the same from a terminal.
+
 ## What is in the box
 
 | piece | source |
 | --- | --- |
-| `lib/libdeep_filter_ladspa.so` | [Rikorose/DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) v0.5.6 LADSPA plugin (52 MB, git-ignored; `scripts/fetch-deepfilter.sh` re-downloads and checks sha256) |
-| `lib/librnnoise_ladspa.so` | [werman/noise-suppression-for-voice](https://github.com/werman/noise-suppression-for-voice) v1.22 (RNNoise) |
-| `lib/sc4m_1916.so`, `lib/fast_lookahead_limiter_1913.so`, `lib/gate_1410.so` | Ubuntu 26.04 `swh-plugins` 0.4.17 (LADSPA compressor / limiter / gate) |
+| `lib/libdeep_filter_ladspa.so` | [Rikorose/DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) v0.5.6 LADSPA plugin, fetched to `lib/` by `scripts/fetch-deepfilter.sh` (not committed) |
+| `lib/librnnoise_ladspa.so` | [werman/noise-suppression-for-voice](https://github.com/werman/noise-suppression-for-voice) v1.22 (RNNoise), fetched by `scripts/fetch-plugins.sh` (not committed) |
+| `lib/sc4m_1916.so`, `lib/fast_lookahead_limiter_1913.so`, `lib/gate_1410.so` | Ubuntu 26.04 `swh-plugins` 0.4.17 (LADSPA compressor / limiter / gate), extracted by `scripts/fetch-plugins.sh` (not committed) |
 | EQ | PipeWire's built-in `param_eq` (no extra plugin) |
 | `voicechain` | CLI that renders a profile and restarts `filter-chain.service` |
 | `voicechain_lib.py` | profile model + JSON → PipeWire config renderer |
 | `voicechain_ui.py`, `ui/` | local control panel server + single-page web UI |
 | `profiles/*.json` | profiles as JSON parameters (presets are read-only from the GUI; custom ones are saved here) |
-| `systemd/voicechain-ui.service`, `desktop/voicechain.desktop` | user unit (port 17820) + "VoiceChain Control" launcher |
+| `install.sh`, `scripts/` | rootless installer + plugin fetchers |
+| `systemd/voicechain-ui.service.in`, `desktop/voicechain.desktop` | user unit template (port 17820) + "VoiceChain Control" launcher |
+| `LICENSE`, `THIRD_PARTY_NOTICES.md` | MIT license + third-party plugin licenses |
 
 Requires PipeWire with the user `filter-chain.service` (tested on PipeWire 1.6.2,
 Ubuntu 26.04, where the service is enabled by default and already running).
@@ -164,16 +184,21 @@ from 60 Hz to 16 kHz (RMS deviation 0.00 dB).
 
 ```
 voicechain/
+├── install.sh              # rootless installer (plugins, CLI link, UI unit, launcher)
 ├── voicechain              # CLI (symlinked to ~/.local/bin/voicechain)
 ├── voicechain_lib.py       # JSON schema, profile store, config renderer
 ├── voicechain_ui.py        # control-panel server (stdlib http.server, :17820)
 ├── ui/                     # index.html, style.css, app.js
-├── systemd/voicechain-ui.service
+├── systemd/voicechain-ui.service.in
 ├── desktop/voicechain.desktop
 ├── deploy/nginx-voicechain.conf   # optional http://voicechain vhost
-├── lib/                    # LADSPA plugins (libdeep_filter_ladspa.so is git-ignored, re-fetch via script)
-├── scripts/fetch-deepfilter.sh   # downloads DeepFilterNet LADSPA v0.5.6 and verifies sha256
+├── lib/                    # third-party LADSPA plugins, fetched by the installer (not committed)
+├── scripts/fetch-plugins.sh      # werman RNNoise v1.22 + SWH compressor/limiter/gate (sha256 pinned)
+├── scripts/fetch-deepfilter.sh   # DeepFilterNet LADSPA v0.5.6 (sha256 pinned)
 ├── profiles/               # *.json: voice-studio, voice-clean, voice-broadcast, voice-bypass (+ custom)
+├── docs/voicechain-ui.png  # control panel screenshot
+├── LICENSE                 # MIT
+├── THIRD_PARTY_NOTICES.md  # licenses of the fetched DSP plugins
 ├── .state.json             # last profile/mic/default (git-ignored)
 └── README.md
 ```
@@ -182,6 +207,14 @@ Active config: `~/.config/pipewire/filter-chain.conf.d/90-voicechain.conf`
 (rendered from the chosen profile, regenerated on every apply).
 Logs: `journalctl --user -u filter-chain.service -f` and
 `journalctl --user -u voicechain-ui.service -f`.
+
+## License
+
+MIT — see [LICENSE](LICENSE). The DSP plugins fetched into `lib/` are third-party
+components under their own licenses (GPL-3.0-or-later for the RNNoise LADSPA
+plugin, GPL-2.0-or-later for the SWH compressor/limiter/gate, MIT OR Apache-2.0
+for DeepFilterNet); they are not stored in this repository. See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Uninstall
 

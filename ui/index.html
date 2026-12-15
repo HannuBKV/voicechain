@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VoiceChain</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true"></span>
+        <div>
+          <h1>VoiceChain</h1>
+          <div class="sub" id="subtitle">microphone control</div>
+        </div>
+      </div>
+      <div class="statuswrap">
+        <span class="pill" id="statusPill">…</span>
+      </div>
+    </header>
+
+    <section class="meters card">
+      <div class="meter">
+        <span class="mlabel">Input</span>
+        <div class="bar"><i id="inBar"></i></div>
+        <span class="mval" id="inDb">—</span>
+      </div>
+      <div class="meter">
+        <span class="mlabel">Output</span>
+        <div class="bar out"><i id="outBar"></i></div>
+        <span class="mval" id="outDb">—</span>
+      </div>
+    </section>
+
+    <main class="columns">
+      <aside class="side">
+        <div class="card">
+          <h2>Profiles</h2>
+          <div id="profiles" class="profiles"></div>
+          <p class="hint">Click a profile to make it active. Edits below are applied as a custom profile.</p>
+        </div>
+
+        <div class="card">
+          <h2>Microphone</h2>
+          <label class="stack">
+            <span class="flabel">Input device</span>
+            <select id="micSelect"></select>
+          </label>
+          <label class="switch" id="sysDefaultRow">
+            <input type="checkbox" id="sysDefault">
+            <span>Use VoiceChain as system default input</span>
+          </label>
+          <p class="hint" id="micHint"></p>
+        </div>
+      </aside>
+
+      <section class="editor">
+        <div class="card">
+          <div class="cardhead">
+            <h2>Noise cancellation</h2>
+            <div class="segmented" id="engine"></div>
+          </div>
+          <div id="engineParams"></div>
+        </div>
+
+        <div class="card">
+          <div class="cardhead">
+            <h2>EQ</h2>
+            <label class="switch small"><input type="checkbox" id="eqEnabled"><span>Enabled</span></label>
+          </div>
+          <div id="eqBody"></div>
+        </div>
+
+        <div class="card">
+          <div class="cardhead">
+            <h2>Compressor</h2>
+            <label class="switch small"><input type="checkbox" id="compEnabled"><span>Enabled</span></label>
+          </div>
+          <div id="compBody" class="grid2"></div>
+        </div>
+
+        <div class="card">
+          <div class="cardhead">
+            <h2>Limiter</h2>
+            <label class="switch small"><input type="checkbox" id="limEnabled"><span>Enabled</span></label>
+          </div>
+          <div id="limBody" class="grid2"></div>
+        </div>
+
+        <div class="card applybar">
+          <label class="stack inline">
+            <span class="flabel">Save as</span>
+            <input type="text" id="saveName" value="voice-custom" spellcheck="false" autocomplete="off">
+          </label>
+          <button class="btn primary" id="applyBtn">Apply</button>
+          <button class="btn" id="resetBtn">Reset</button>
+          <span class="msg" id="msg"></span>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

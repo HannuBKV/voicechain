@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """voicechain - manage the VoiceChain PipeWire microphone and its profiles.
 
-The chain itself is a PipeWire filter-chain service drop-in.  Profiles are
-plain PipeWire config files with two placeholders: @LIBS@ (the bundled LADSPA
-plugins) and @TARGET@ (the physical microphone node to capture from).
+The chain itself is a PipeWire filter-chain service drop-in.  Profiles are JSON
+parameter files in profiles/; voicechain_lib.render_config() turns the selected
+one into the PipeWire config and binds it to the physical microphone.
 """
 
 from __future__ import annotations
@@ -18,6 +18,10 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+import voicechain_lib as vcl  # noqa: E402
+
 LIB_DIR = ROOT / "lib"
 PROFILE_DIR = ROOT / "profiles"
 STATE_FILE = ROOT / ".state.json"
@@ -121,19 +125,14 @@ def wait_for_node(name: str, present: bool, timeout: float = 4.0) -> dict | None
     return has_node(name) if present else (None if not present else has_node(name))
 
 
-def resolve_profile(name: str) -> Path:
-    path = PROFILE_DIR / f"{name}.conf"
-    if not path.is_file():
-        available = ", ".join(p.stem for p in sorted(PROFILE_DIR.glob("*.conf")))
+def load_profile_params(name: str) -> dict:
+    try:
+        return vcl.load_profile(name)
+    except FileNotFoundError:
+        available = ", ".join(p["name"] for p in vcl.list_profiles())
         die(f"unknown profile '{name}' (available: {available})")
-    return path
-
-
-def read_profile_meta(path: Path) -> str:
-    for line in path.read_text().splitlines()[:6]:
-        if line.startswith("# Desc:"):
-            return line.split(":", 1)[1].strip()
-    return ""
+    except (ValueError, json.JSONDecodeError, OSError) as exc:
+        die(f"cannot load profile '{name}': {exc}")
 
 
 def resolve_mic(explicit: str | None, state: dict) -> str:
@@ -189,9 +188,8 @@ def journal_tail(lines: int = 8) -> str:
 
 
 def cmd_list(_args) -> int:
-    for path in sorted(PROFILE_DIR.glob("*.conf")):
-        desc = read_profile_meta(path)
-        print(f"{path.stem:<16} {desc}")
+    for profile in vcl.list_profiles():
+        print(f"{profile['name']:<16} {profile['desc']}")
     return 0
 
 
@@ -204,14 +202,13 @@ def cmd_devices(_args) -> int:
 
 
 def cmd_use(args) -> int:
-    profile_path = resolve_profile(args.profile)
+    params = load_profile_params(args.profile)
     state = load_state()
     mic = resolve_mic(args.mic, state)
 
-    text = profile_path.read_text()
-    text = text.replace("@LIBS@", str(LIB_DIR)).replace("@TARGET@", mic)
+    text = vcl.render_config(params, LIB_DIR, mic)
     if re.search(r"@[A-Z_]+@", text):
-        die(f"profile {profile_path.name} still has unresolved placeholders")
+        die(f"profile {args.profile} still has unresolved placeholders")
 
     CONF_DIR.mkdir(parents=True, exist_ok=True)
     tmp = ACTIVE.with_suffix(".conf.tmp")
@@ -220,7 +217,7 @@ def cmd_use(args) -> int:
 
     restart_service()
     node = wait_for_node(SOURCE_NAME, present=True)
-    state.update({"profile": profile_path.stem, "mic": mic})
+    state.update({"profile": args.profile, "mic": mic})
     save_state(state)
 
     if not node:
@@ -229,7 +226,7 @@ def cmd_use(args) -> int:
             f"Last service log:\n{journal_tail(10)}"
         )
     target = has_node(mic)
-    print(f"Profile : {profile_path.stem}")
+    print(f"Profile : {args.profile}")
     print(f"Mic     : {mic}")
     print(f"Source  : VoiceChain Mic (node id {node['id']})")
     if not target:

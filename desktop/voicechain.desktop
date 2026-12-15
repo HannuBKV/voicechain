@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=VoiceChain Control
+Comment=Noise cancellation and EQ for your microphone
+Exec=xdg-open http://127.0.0.1:17820
+Icon=audio-input-microphone
+Terminal=false
+Categories=Settings;
+Keywords=voice;microphone;noise;eq;rnnoise;deepfilter;
+StartupNotify=true

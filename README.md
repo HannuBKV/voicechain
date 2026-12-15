@@ -4,9 +4,9 @@ A system-wide microphone processing chain for Linux (PipeWire) that replaces wha
 HyperX NGENUITY does on Windows for the QuadCast 2 / 2 S / DuoCast: noise
 cancellation (DeepFilterNet3 or RNNoise), a voice EQ, compression and a safety
 limiter, exposed as a virtual microphone called **VoiceChain Mic** with
-switchable voice profiles.
+switchable voice profiles — plus a local control panel (web GUI) to tune it.
 
-It is fully rootless: everything lives in this folder, your `~/.local/bin`, and
+It is fully rootless: everything lives in this folder, `~/.local/bin`, and
 `~/.config/pipewire/filter-chain.conf.d/90-voicechain.conf`. No apt packages, no
 systemd system units, no udev rules.
 
@@ -24,7 +24,10 @@ physical mic ──► DeepFilterNet3 / RNNoise ──► param EQ (high-pass + 
 | `lib/sc4m_1916.so`, `lib/fast_lookahead_limiter_1913.so`, `lib/gate_1410.so` | Ubuntu 26.04 `swh-plugins` 0.4.17 (LADSPA compressor / limiter / gate) |
 | EQ | PipeWire's built-in `param_eq` (no extra plugin) |
 | `voicechain` | CLI that renders a profile and restarts `filter-chain.service` |
-| `profiles/*.conf` | profile templates (`@LIBS@` and `@TARGET@` are filled in on use) |
+| `voicechain_lib.py` | profile model + JSON → PipeWire config renderer |
+| `voicechain_ui.py`, `ui/` | local control panel server + single-page web UI |
+| `profiles/*.json` | profiles as JSON parameters (presets are read-only from the GUI; custom ones are saved here) |
+| `systemd/voicechain-ui.service`, `desktop/voicechain.desktop` | user unit (port 17820) + "VoiceChain Control" launcher |
 
 Requires PipeWire with the user `filter-chain.service` (tested on PipeWire 1.6.2,
 Ubuntu 26.04, where the service is enabled by default and already running).
@@ -47,6 +50,41 @@ Pick **VoiceChain Mic** in apps that have their own microphone setting (Discord,
 OBS, Zoom, browser tabs) or use `voicechain default on` to make it the system
 default so every app gets it.
 
+### GUI control panel
+
+Open **http://127.0.0.1:17820** (or launch **VoiceChain Control** from GNOME
+Activities). It is served by the user unit `voicechain-ui.service` (enabled at
+login), and has:
+
+- **Profiles**: one click activates a preset. Editing any control marks the
+  profile as modified; **Apply** saves the edits as a custom profile (default
+  name `voice-custom`, editable) and applies it immediately. Custom profiles can
+  be deleted; presets are read-only from the UI.
+- **Noise cancellation**: switch engines (DeepFilterNet3 / RNNoise / Off) and
+  tune the engine's controls (attenuation limit + min threshold for
+  DeepFilterNet; VAD threshold, grace and retroactive grace for RNNoise).
+- **EQ**: enable/disable, high-pass frequency, and any number of bands (type,
+  frequency, gain, Q; add/remove).
+- **Compressor** and **Limiter**: enable/disable and all parameters.
+- **Microphone**: pick the physical input source; toggle **Use VoiceChain as
+  system default input**.
+- **Meters**: live input (physical mic) and output (VoiceChain Mic) dBFS bars.
+  The meter uses short-lived `pw-record --raw` streams that start when the page
+  is open and stop 5 s after it closes.
+
+The UI was exercised end-to-end in a browser (profile switch, slider edit, Apply
+as custom profile, delete, default toggle, meters) and checked at 1240 px and
+800 px viewport widths with no overflow.
+
+Optional friendly URL `http://voicechain` (needs root, mirrors the vox/tune setup):
+
+```bash
+sudo install -m 644 ~/Documents/voicechain/deploy/nginx-voicechain.conf /etc/nginx/sites-available/voicechain
+sudo ln -sfn /etc/nginx/sites-available/voicechain /etc/nginx/sites-enabled/voicechain
+echo '127.0.0.1 voicechain voicechain.local' | sudo tee -a /etc/hosts
+sudo nginx -t && sudo systemctl reload nginx
+```
+
 ### Profiles
 
 | profile | what it does |
@@ -56,8 +94,9 @@ default so every app gets it.
 | `voice-broadcast` | RNNoise; 75 Hz high-pass; +1.5 dB @ 180 Hz, −2.5 dB @ 330 Hz, +3 dB @ 3 kHz, −2 dB @ 6.5 kHz, +2 dB shelf @ 10 kHz; 4:1 compressor (5 ms attack, 120 ms release); −1 dB limiter. Warmer, more forward podcast tone. |
 | `voice-bypass` | Passthrough only — A/B reference to hear what the processing is doing. |
 
-Profiles are plain PipeWire config files; add one by copying an existing file to
-`profiles/<name>.conf` (first two comment lines: name and `# Desc:`).
+Profiles are JSON parameter files in `profiles/<name>.json`; `voicechain_lib.py`
+renders them into the PipeWire graph on every `voicechain use`. Add a profile by
+copying an existing JSON file or saving one from the GUI.
 
 ### After plugging in the QuadCast
 
@@ -95,12 +134,16 @@ against the designed biquad curve (HPF 80 Hz + −2 dB @ 250 Hz + +2.5 dB @ 3.5 
 + 1.5 dB shelf @ 9 kHz): measured response matches the design within **0.13 dB**
 from 60 Hz to 16 kHz (RMS deviation 0.00 dB).
 
+**GUI/API:** `/api/state`, `/api/use`, `/api/apply`, `/api/delete`,
+`/api/default` and `/api/meter` were called directly and through the page;
+`voicechain-ui.service` is enabled and running; `ui/app.js` passes `node --check`.
+
 ## Notes / limitations
 
 - **Latency** is roughly a few tens of milliseconds (RNNoise frame buffering,
-  limiter look-ahead, PipeWire graph). Perfect for calls/streams; if you monitor
-  your own voice, use the microphone's hardware zero-latency headphone output
-  rather than a software monitor through the chain.
+  DeepFilterNet STFT, limiter look-ahead, PipeWire graph). Perfect for calls and
+  streams; if you monitor your own voice, use the microphone's hardware
+  zero-latency headphone output rather than a software monitor through the chain.
 - This chain is host-side processing, exactly like NGENUITY's EQ/AI-NR/limiter on
   Windows. The microphone itself is a plain USB audio device on Linux.
 - `voicechain use` binds the chain to a physical source node. If you unplug /
@@ -110,32 +153,44 @@ from 60 Hz to 16 kHz (RMS deviation 0.00 dB).
   falls back to the last saved physical mic instead of the virtual source (no
   feedback loop). Otherwise it follows the current system default input.
 - `voice-studio` uses DeepFilterNet3's LADSPA plugin (bundled, 52 MB). It needs
-  48 kHz; the profile pins `audio.rate = 48000` and PipeWire resamples the mic if
+  48 kHz; the renderer pins `audio.rate = 48000` and PipeWire resamples the mic if
   it is set to 96/192 kHz. It is the best noise suppression in the chain at the
   cost of ~20–40 ms extra latency — still fine for calls/streams, and the mic's
   hardware zero-latency monitoring is unaffected.
+- The UI server listens on 127.0.0.1:17820 only. It trusts the local user (no auth)
+  and shells out to the `voicechain` CLI to apply profiles.
 
 ## Files
 
 ```
 voicechain/
 ├── voicechain              # CLI (symlinked to ~/.local/bin/voicechain)
+├── voicechain_lib.py       # JSON schema, profile store, config renderer
+├── voicechain_ui.py        # control-panel server (stdlib http.server, :17820)
+├── ui/                     # index.html, style.css, app.js
+├── systemd/voicechain-ui.service
+├── desktop/voicechain.desktop
+├── deploy/nginx-voicechain.conf   # optional http://voicechain vhost
 ├── lib/                    # LADSPA plugins (libdeep_filter_ladspa.so is git-ignored, re-fetch via script)
 ├── scripts/fetch-deepfilter.sh   # downloads DeepFilterNet LADSPA v0.5.6 and verifies sha256
-├── profiles/               # voice-studio.conf, voice-clean.conf, voice-broadcast.conf, voice-bypass.conf
+├── profiles/               # *.json: voice-studio, voice-clean, voice-broadcast, voice-bypass (+ custom)
 ├── .state.json             # last profile/mic/default (git-ignored)
 └── README.md
 ```
 
 Active config: `~/.config/pipewire/filter-chain.conf.d/90-voicechain.conf`
-(rendered from the chosen profile, regenerated on every `voicechain use`).
-Logs: `journalctl --user -u filter-chain.service -f`.
+(rendered from the chosen profile, regenerated on every apply).
+Logs: `journalctl --user -u filter-chain.service -f` and
+`journalctl --user -u voicechain-ui.service -f`.
 
 ## Uninstall
 
 ```bash
+systemctl --user disable --now voicechain-ui.service 2>/dev/null || true
+rm -f ~/.config/systemd/user/voicechain-ui.service ~/.local/share/applications/voicechain.desktop
+systemctl --user daemon-reload
 voicechain default off 2>/dev/null || true
 voicechain off
-rm ~/.local/bin/voicechain
+rm -f ~/.local/bin/voicechain
 rm -rf ~/Documents/voicechain
 ```

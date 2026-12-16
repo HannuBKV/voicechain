@@ -1,0 +1,9 @@
+# Synthwave Drift - slow, dim drift through deep purple, violet and dark magenta.
+startup-display = "Drift"
+
+[[display]]
+type = "transition"
+name = "Drift"
+transition-colors = ["#140a24", "#2b0f4a", "#4a1147", "#1c1238"]
+transition-speed = 0.002
+bezier = [0.42, 0.0, 0.58, 1.0]

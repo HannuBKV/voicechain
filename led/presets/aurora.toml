@@ -1,0 +1,9 @@
+# Aurora - slow drift through deep teal, midnight blue and violet.
+startup-display = "Aurora"
+
+[[display]]
+type = "transition"
+name = "Aurora"
+transition-colors = ["#08262e", "#11304f", "#2a1a56", "#0d2038"]
+transition-speed = 0.0016
+bezier = [0.42, 0.0, 0.58, 1.0]

@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import voicechain_lib as vcl  # noqa: E402
+import voicechain_led as vled  # noqa: E402
 
 LIB_DIR = ROOT / "lib"
 PROFILE_DIR = ROOT / "profiles"
@@ -297,6 +298,44 @@ def cmd_default(args) -> int:
     return 0
 
 
+def cmd_led(args) -> int:
+    action = getattr(args, "led_action", None) or "status"
+    try:
+        if action == "list":
+            st = vled.status()
+            active = st.get("active")
+            for preset in st["presets"]:
+                mark = "*" if preset["id"] == active else " "
+                print(f"{mark} {preset['id']:<10} {preset['name']:<16} {preset['desc']}")
+            return 0
+        if action == "use":
+            if not args.preset:
+                die("usage: voicechain led use <preset>")
+            st = vled.apply(args.preset)
+            preset = next(p for p in st["presets"] if p["id"] == args.preset)
+            print(f"LED preset -> {args.preset} ({preset['name']})")
+            if not st["device_present"]:
+                print("Note: QuadCast 2 S controller not connected yet; the preset applies when it is plugged in.")
+            elif not st["udev_rule_installed"]:
+                print("Warning: udev rule 99-quadcast2srgb.rules is not installed (see README).", file=sys.stderr)
+            return 0
+
+        st = vled.status()
+        installed = st.get("available")
+        active = st.get("active") or "(none)"
+        if not installed:
+            print("LED     : not installed (run ./install.sh)")
+            return 0
+        print(f"LED     : preset={active} service={'active' if st['service_active'] else 'inactive'}"
+              f" controller={'connected' if st['device_present'] else 'not connected'}"
+              f" udev={'ok' if st['udev_rule_installed'] else 'missing'}")
+        if st.get("legacy_service_active"):
+            print("Warning : quadcast2srgb.service is still active; it can fight over the controller.", file=sys.stderr)
+        return 0
+    except (ValueError, RuntimeError, FileNotFoundError) as exc:
+        die(str(exc))
+
+
 def die(message: str) -> "NoReturn":  # type: ignore[name-defined]
     print(f"voicechain: {message}", file=sys.stderr)
     raise SystemExit(1)
@@ -327,6 +366,11 @@ def main() -> int:
     p_default = sub.add_parser("default", help="make VoiceChain Mic the system default input (or undo)")
     p_default.add_argument("action", choices=["on", "off"])
     p_default.set_defaults(func=cmd_default)
+
+    p_led = sub.add_parser("led", help="QuadCast 2 S lighting presets (list | use <preset> | status)")
+    p_led.add_argument("led_action", nargs="?", default="status", choices=["list", "status", "use"])
+    p_led.add_argument("preset", nargs="?", help="LED preset id for 'led use'")
+    p_led.set_defaults(func=cmd_led)
 
     args = parser.parse_args()
     if not getattr(args, "func", None):

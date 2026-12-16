@@ -1,0 +1,21 @@
+[Unit]
+Description=VoiceChain LED controller (HyperX QuadCast 2 S)
+Documentation=https://github.com/MuffinMario/quadcast2Srgb
+After=pipewire.service
+
+[Service]
+Type=notify
+ExecStart=%h/.local/bin/qc2srgb --config %h/.config/voicechain/led-active.toml
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=voicechain-led
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# qc2srgb — wrapper for the QuadCast 2 S LED controller binary (fetched by
+# scripts/fetch-led.sh into led/bin and led/lib).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+export LD_LIBRARY_PATH="$ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$ROOT/bin/qc2srgb" "$@"

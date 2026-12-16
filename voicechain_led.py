@@ -1,0 +1,203 @@
+"""VoiceChain LED module - HyperX QuadCast 2 S lighting presets.
+
+Thin, stdlib-only manager around the quadcast2srgb binary
+(https://github.com/MuffinMario/quadcast2Srgb, MIT), fetched by
+scripts/fetch-led.sh into led/bin.  Presets live in led/presets/*.toml; the
+chosen one is copied to ~/.config/voicechain/led-active.toml and served by the
+voicechain-led.service user unit.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+LED_DIR = ROOT / "led"
+PRESET_DIR = LED_DIR / "presets"
+CONFIG_DIR = Path.home() / ".config" / "voicechain"
+ACTIVE = CONFIG_DIR / "led-active.toml"
+UNIT_FILE = Path.home() / ".config" / "systemd" / "user" / "voicechain-led.service"
+LOCAL_BIN = Path.home() / ".local" / "bin" / "qc2srgb"
+SERVICE = "voicechain-led.service"
+LEGACY_SERVICE = "quadcast2srgb.service"
+UDEV_RULES = (
+    Path("/etc/udev/rules.d/99-quadcast2srgb.rules"),
+    Path("/usr/lib/udev/rules.d/99-quadcast2srgb.rules"),
+)
+
+PRESETS: list[dict] = [
+    {
+        "id": "synthwave",
+        "name": "Synthwave Drift",
+        "desc": "Slow, dim drift through deep purple, violet and dark magenta",
+        "colors": ["#140a24", "#2b0f4a", "#4a1147", "#1c1238"],
+        "file": "synthwave.toml",
+    },
+    {
+        "id": "pulse",
+        "name": "Slow Breath",
+        "desc": "One dim magenta hue breathing slowly",
+        "colors": ["#6b1664"],
+        "file": "pulse.toml",
+    },
+    {
+        "id": "aurora",
+        "name": "Aurora",
+        "desc": "Slow drift through deep teal, midnight blue and violet",
+        "colors": ["#08262e", "#11304f", "#2a1a56", "#0d2038"],
+        "file": "aurora.toml",
+    },
+    {
+        "id": "ember",
+        "name": "Ember",
+        "desc": "Warm drift through dark red, amber and deep plum",
+        "colors": ["#2a0b0a", "#5a1a0c", "#3a0f18", "#1c0a12"],
+        "file": "ember.toml",
+    },
+    {
+        "id": "ice",
+        "name": "Ice",
+        "desc": "Cool drift through dark cyan and steel blue",
+        "colors": ["#0a1c2c", "#12394d", "#1c3f63", "#0e263c"],
+        "file": "ice.toml",
+    },
+    {
+        "id": "indigo",
+        "name": "Indigo",
+        "desc": "Upstream default: indigo to blue breathing pulse",
+        "colors": ["#290066", "#4d004d"],
+        "file": "indigo.toml",
+    },
+    {
+        "id": "off",
+        "name": "Off",
+        "desc": "All LEDs dark",
+        "colors": ["#000000"],
+        "file": "off.toml",
+    },
+]
+
+
+def _env() -> dict:
+    env = os.environ.copy()
+    if not env.get("XDG_RUNTIME_DIR"):
+        candidate = f"/run/user/{os.getuid()}"
+        if os.path.isdir(candidate):
+            env["XDG_RUNTIME_DIR"] = candidate
+    return env
+
+
+def _run(cmd: list[str], timeout: int = 20) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, env=_env(), timeout=timeout)
+
+
+def _preset(preset_id: str) -> dict:
+    for preset in PRESETS:
+        if preset["id"] == preset_id:
+            return preset
+    raise ValueError(f"unknown LED preset: {preset_id!r}")
+
+
+def presets() -> list[dict]:
+    return [
+        {"id": p["id"], "name": p["name"], "desc": p["desc"], "colors": list(p["colors"])}
+        for p in PRESETS
+    ]
+
+
+def device_present() -> bool:
+    """True when the QuadCast 2 S LED controller (03f0:02b5) is on the USB bus."""
+    base = Path("/sys/bus/usb/devices")
+    try:
+        entries = list(base.iterdir())
+    except OSError:
+        return False
+    for dev in entries:
+        try:
+            vendor = (dev / "idVendor").read_text().strip()
+            product = (dev / "idProduct").read_text().strip()
+        except OSError:
+            continue
+        if vendor == "03f0" and product == "02b5":
+            return True
+    return False
+
+
+def _installed() -> bool:
+    return UNIT_FILE.is_file() and LOCAL_BIN.exists() and (LED_DIR / "bin" / "qc2srgb").is_file()
+
+
+def _service_active(name: str) -> bool:
+    try:
+        result = _run(["systemctl", "--user", "is-active", name], timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.stdout.strip() == "active"
+
+
+def active_preset_id() -> str | None:
+    if not ACTIVE.is_file():
+        return None
+    try:
+        text = ACTIVE.read_text()
+    except OSError:
+        return None
+    for preset in PRESETS:
+        path = PRESET_DIR / preset["file"]
+        try:
+            if path.read_text() == text:
+                return preset["id"]
+        except OSError:
+            continue
+    return "custom"
+
+
+def udev_rule_installed() -> bool:
+    return any(path.is_file() for path in UDEV_RULES)
+
+
+def status() -> dict:
+    installed = _installed()
+    return {
+        "available": installed,
+        "installed": installed,
+        "binary": str(LOCAL_BIN.resolve()) if LOCAL_BIN.exists() else None,
+        "presets": presets(),
+        "active": active_preset_id(),
+        "service_active": _service_active(SERVICE) if installed else False,
+        "device_present": device_present(),
+        "udev_rule_installed": udev_rule_installed(),
+        "legacy_service_active": _service_active(LEGACY_SERVICE),
+    }
+
+
+def apply(preset_id: str) -> dict:
+    """Copy a preset to the active config and (re)start the LED service."""
+    preset = _preset(preset_id)
+    if not _installed():
+        raise RuntimeError(
+            "LED controller is not installed; run ./install.sh (it fetches quadcast2srgb) "
+            "or check that voicechain-led.service and ~/.local/bin/qc2srgb exist"
+        )
+    source = PRESET_DIR / preset["file"]
+    if not source.is_file():
+        raise FileNotFoundError(f"preset file missing: {source}")
+
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = ACTIVE.with_suffix(".toml.tmp")
+    tmp.write_text(source.read_text())
+    os.replace(tmp, ACTIVE)
+
+    enabled = _run(["systemctl", "--user", "enable", SERVICE])
+    if enabled.returncode != 0:
+        detail = (enabled.stderr or enabled.stdout).strip()
+        raise RuntimeError(f"could not enable {SERVICE}: {detail}")
+    restarted = _run(["systemctl", "--user", "restart", SERVICE])
+    if restarted.returncode != 0:
+        detail = (restarted.stderr or restarted.stdout).strip()
+        raise RuntimeError(f"could not restart {SERVICE}: {detail}")
+    time.sleep(0.3)
+    return status()

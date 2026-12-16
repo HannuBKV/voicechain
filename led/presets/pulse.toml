@@ -1,0 +1,9 @@
+# Slow Breath - one dim magenta hue breathing slowly.
+startup-display = "Breath"
+
+[[display]]
+type = "pulse"
+name = "Breath"
+color = "#6b1664"
+pulse-speed = 0.012
+bezier = [0.37, 0.0, 0.63, 1.0]

@@ -4,11 +4,12 @@ A system-wide microphone processing chain for Linux (PipeWire) that replaces wha
 HyperX NGENUITY does on Windows for the QuadCast 2 / 2 S / DuoCast: noise
 cancellation (DeepFilterNet3 or RNNoise), a voice EQ, compression and a safety
 limiter, exposed as a virtual microphone called **VoiceChain Mic** with
-switchable voice profiles — plus a local control panel (web GUI) to tune it.
+switchable voice profiles — plus a local control panel (web GUI) to tune it and
+LED lighting presets for the QuadCast 2 S.
 
 It is fully rootless: everything lives in this folder, `~/.local/bin`, and
-`~/.config/pipewire/filter-chain.conf.d/90-voicechain.conf`. No apt packages, no
-systemd system units, no udev rules.
+`~/.config/`. No apt packages and no systemd system units; the optional QuadCast
+2 S lighting needs one udev rule (the installer prints the single root command).
 
 ```
 physical mic ──► DeepFilterNet3 / RNNoise ──► param EQ (high-pass + voice curve) ──► SC4 compressor ──► look-ahead limiter ──► VoiceChain Mic
@@ -27,11 +28,15 @@ cd ~/Documents/voicechain
 ./install.sh
 ```
 
-`install.sh` downloads the third-party LADSPA plugins into `lib/` (they are not
-committed — see `THIRD_PARTY_NOTICES.md`), symlinks `voicechain` into
-`~/.local/bin`, installs and starts the `voicechain-ui.service` user unit and the
-**VoiceChain Control** desktop launcher. Then open **http://127.0.0.1:17820** and
-pick a profile; `voicechain use voice-studio` does the same from a terminal.
+`install.sh` downloads the third-party LADSPA plugins into `lib/` and the
+optional QuadCast 2 S LED controller (`quadcast2srgb`) into `led/` (neither is
+committed — see `THIRD_PARTY_NOTICES.md`), symlinks `voicechain` (and `qc2srgb`)
+into `~/.local/bin`, installs and starts the `voicechain-ui.service` and
+`voicechain-led.service` user units plus the **VoiceChain Control** desktop
+launcher. If the LED udev rule is missing it prints the one `sudo` command to
+install it. Then open **http://127.0.0.1:17820** and pick a profile;
+`voicechain use voice-studio` and `voicechain led use aurora` do the same from a
+terminal.
 
 ## What is in the box
 
@@ -44,9 +49,11 @@ pick a profile; `voicechain use voice-studio` does the same from a terminal.
 | `voicechain` | CLI that renders a profile and restarts `filter-chain.service` |
 | `voicechain_lib.py` | profile model + JSON → PipeWire config renderer |
 | `voicechain_ui.py`, `ui/` | local control panel server + single-page web UI |
+| `voicechain_led.py`, `led/` | QuadCast 2 S LED preset manager + the `led/qc2srgb` wrapper; presets in `led/presets/*.toml` |
 | `profiles/*.json` | profiles as JSON parameters (presets are read-only from the GUI; custom ones are saved here) |
-| `install.sh`, `scripts/` | rootless installer + plugin fetchers |
-| `systemd/voicechain-ui.service.in`, `desktop/voicechain.desktop` | user unit template (port 17820) + "VoiceChain Control" launcher |
+| `install.sh`, `scripts/` | rootless installer + plugin/LED fetchers |
+| `systemd/voicechain-ui.service.in`, `systemd/voicechain-led.service` | user units (control panel on port 17820, LED driver) |
+| `udev/99-quadcast2srgb.rules`, `desktop/voicechain.desktop` | user access to the LED controller (03f0:02b5) + "VoiceChain Control" launcher |
 | `LICENSE`, `THIRD_PARTY_NOTICES.md` | MIT license + third-party plugin licenses |
 
 Requires PipeWire with the user `filter-chain.service` (tested on PipeWire 1.6.2,
@@ -63,6 +70,9 @@ voicechain status               # active profile, mic, virtual source
 voicechain default on           # make VoiceChain Mic the GNOME/PipeWire default input
 voicechain default off          # restore the previous default input
 voicechain off                  # disable the virtual microphone
+voicechain led list             # QuadCast 2 S lighting presets
+voicechain led use aurora       # switch LED preset (synthwave, pulse, aurora, ember, ice, indigo, off)
+voicechain led status           # LED preset / service / controller / udev state
 voicechain                      # same as status
 ```
 
@@ -91,10 +101,15 @@ login), and has:
 - **Meters**: live input (physical mic) and output (VoiceChain Mic) dBFS bars.
   The meter uses short-lived `pw-record --raw` streams that start when the page
   is open and stop 5 s after it closes.
+- **Lighting** (QuadCast 2 S): seven LED presets as colour-swatch tiles
+  (`synthwave`, `pulse`, `aurora`, `ember`, `ice`, `indigo`, `off`). Clicking one
+  writes `~/.config/voicechain/led-active.toml` and restarts
+  `voicechain-led.service`; the status pill shows `Connected` / `Waiting for mic`
+  / `Not installed`.
 
 The UI was exercised end-to-end in a browser (profile switch, slider edit, Apply
-as custom profile, delete, default toggle, meters) and checked at 1240 px and
-800 px viewport widths with no overflow.
+as custom profile, delete, default toggle, meters, lighting preset switch) and
+checked at 1240 px and 800 px viewport widths with no overflow.
 
 Optional friendly URL `http://voicechain` (needs root, mirrors the vox/tune setup):
 
@@ -118,12 +133,43 @@ Profiles are JSON parameter files in `profiles/<name>.json`; `voicechain_lib.py`
 renders them into the PipeWire graph on every `voicechain use`. Add a profile by
 copying an existing JSON file or saving one from the GUI.
 
+### Lighting presets (QuadCast 2 S)
+
+LED control uses [quadcast2srgb](https://github.com/MuffinMario/quadcast2Srgb)
+(MIT, fetched by the installer) and talks to the microphone's separate LED
+controller (`03f0:02b5`, distinct from the `03f0:0d84` audio device). Presets
+live in `led/presets/*.toml`:
+
+| preset | look |
+| --- | --- |
+| `synthwave` **(default)** | Slow, dim drift through deep purple, violet and dark magenta |
+| `pulse` | One dim magenta hue breathing slowly |
+| `aurora` | Slow drift through deep teal, midnight blue and violet |
+| `ember` | Warm drift through dark red, amber and deep plum |
+| `ice` | Cool drift through dark cyan and steel blue |
+| `indigo` | Upstream default: indigo-to-blue breathing pulse |
+| `off` | All LEDs dark |
+
+`voicechain-led.service` runs `qc2srgb --config ~/.config/voicechain/led-active.toml`
+and polls for the controller every 2 s, so the queued preset applies as soon as
+the microphone is plugged in. Choosing a preset copies it to `led-active.toml`
+and restarts the service.
+
+The one root step for LED access (lets your user open the hidraw controller via
+`uaccess`; skip if the `quadcast2srgb` package already installed it):
+
+```bash
+sudo install -m 644 ~/Documents/voicechain/udev/99-quadcast2srgb.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=hidraw
+```
+
 ### After plugging in the QuadCast
 
 ```bash
 voicechain devices                 # find the new source, confirm it is the default (*)
 voicechain use voice-studio        # binds to the current default source
 voicechain default on              # optional: system-wide default
+voicechain led status              # LED preset / controller state (03f0:02b5)
 ```
 
 If the mic is not the default yet, set it in GNOME Settings → Sound → Input, or
@@ -155,8 +201,13 @@ against the designed biquad curve (HPF 80 Hz + −2 dB @ 250 Hz + +2.5 dB @ 3.5 
 from 60 Hz to 16 kHz (RMS deviation 0.00 dB).
 
 **GUI/API:** `/api/state`, `/api/use`, `/api/apply`, `/api/delete`,
-`/api/default` and `/api/meter` were called directly and through the page;
-`voicechain-ui.service` is enabled and running; `ui/app.js` passes `node --check`.
+`/api/default`, `/api/meter`, `/api/led` and `/api/led/use` were called directly
+and through the page; `voicechain-ui.service` is enabled and running;
+`ui/app.js` passes `node --check`. Lighting preset switching updates
+`led-active.toml` and restarts `voicechain-led.service`; the presets were
+validated as TOML against the quadcast2srgb display schema. Actual LED output
+was not verified here because the QuadCast 2 S controller was not connected yet
+(the service waits for it and applies the queued preset on hotplug).
 
 ## Notes / limitations
 
@@ -179,52 +230,68 @@ from 60 Hz to 16 kHz (RMS deviation 0.00 dB).
   hardware zero-latency monitoring is unaffected.
 - The UI server listens on 127.0.0.1:17820 only. It trusts the local user (no auth)
   and shells out to the `voicechain` CLI to apply profiles.
+- Lighting control targets the **QuadCast 2 S** only (LED controller
+  `03f0:02b5`). Do not run two LED tools at once (NGENUITY in a VM, QuadcastRGB,
+  OpenRGB, the standalone `quadcast2srgb.service`); the installer retires an old
+  `quadcast2srgb.service` if it finds one. Without the udev rule the service runs
+  but cannot open the controller, and the UI shows the warning.
 
 ## Files
 
 ```
 voicechain/
-├── install.sh              # rootless installer (plugins, CLI link, UI unit, launcher)
+├── install.sh              # rootless installer (plugins, LED controller, CLI links, units, launcher)
 ├── voicechain              # CLI (symlinked to ~/.local/bin/voicechain)
 ├── voicechain_lib.py       # JSON schema, profile store, config renderer
+├── voicechain_led.py       # QuadCast 2 S LED preset manager
 ├── voicechain_ui.py        # control-panel server (stdlib http.server, :17820)
 ├── ui/                     # index.html, style.css, app.js, favicon.svg, favicon-32/180/512.png, favicon.ico
+├── led/                    # qc2srgb wrapper + presets/*.toml (bin/, lib/ fetched by installer)
 ├── systemd/voicechain-ui.service.in
+├── systemd/voicechain-led.service
+├── udev/99-quadcast2srgb.rules   # uaccess rule for the LED controller (03f0:02b5)
 ├── desktop/voicechain.desktop
 ├── deploy/nginx-voicechain.conf   # optional http://voicechain vhost
 ├── lib/                    # third-party LADSPA plugins, fetched by the installer (not committed)
 ├── scripts/fetch-plugins.sh      # werman RNNoise v1.22 + SWH compressor/limiter/gate (sha256 pinned)
 ├── scripts/fetch-deepfilter.sh   # DeepFilterNet LADSPA v0.5.6 (sha256 pinned)
+├── scripts/fetch-led.sh          # quadcast2srgb v0.4.0 + libhidapi/libportaudio (sha256 pinned)
 ├── scripts/build_favicon.py      # rasterises favicon.svg -> PNGs + 4-size ICO (Pillow)
 ├── profiles/               # *.json: voice-studio, voice-clean, voice-broadcast, voice-bypass (+ custom)
 ├── docs/voicechain-ui.png  # control panel screenshot
 ├── LICENSE                 # MIT
-├── THIRD_PARTY_NOTICES.md  # licenses of the fetched DSP plugins
+├── THIRD_PARTY_NOTICES.md  # licenses of the fetched plugins and LED controller
 ├── .state.json             # last profile/mic/default (git-ignored)
 └── README.md
 ```
 
-Active config: `~/.config/pipewire/filter-chain.conf.d/90-voicechain.conf`
-(rendered from the chosen profile, regenerated on every apply).
-Logs: `journalctl --user -u filter-chain.service -f` and
-`journalctl --user -u voicechain-ui.service -f`.
+Active configs: `~/.config/pipewire/filter-chain.conf.d/90-voicechain.conf`
+(audio, regenerated on every apply) and `~/.config/voicechain/led-active.toml`
+(LED preset).
+Logs: `journalctl --user -u filter-chain.service -f`,
+`journalctl --user -u voicechain-ui.service -f` and
+`journalctl --user -u voicechain-led.service -f`.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). The DSP plugins fetched into `lib/` are third-party
-components under their own licenses (GPL-3.0-or-later for the RNNoise LADSPA
-plugin, GPL-2.0-or-later for the SWH compressor/limiter/gate, MIT OR Apache-2.0
-for DeepFilterNet); they are not stored in this repository. See
+MIT — see [LICENSE](LICENSE). The DSP plugins fetched into `lib/` and the LED
+controller (`quadcast2srgb`, MIT) fetched into `led/` are third-party components
+under their own licenses (GPL-3.0-or-later for the RNNoise LADSPA plugin,
+GPL-2.0-or-later for the SWH compressor/limiter/gate, MIT OR Apache-2.0 for
+DeepFilterNet); they are not stored in this repository. See
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Uninstall
 
 ```bash
-systemctl --user disable --now voicechain-ui.service 2>/dev/null || true
-rm -f ~/.config/systemd/user/voicechain-ui.service ~/.local/share/applications/voicechain.desktop
+systemctl --user disable --now voicechain-ui.service voicechain-led.service 2>/dev/null || true
+rm -f ~/.config/systemd/user/voicechain-ui.service ~/.config/systemd/user/voicechain-led.service \
+      ~/.local/share/applications/voicechain.desktop
 systemctl --user daemon-reload
 voicechain default off 2>/dev/null || true
 voicechain off
-rm -f ~/.local/bin/voicechain
-rm -rf ~/Documents/voicechain
+rm -f ~/.local/bin/voicechain ~/.local/bin/qc2srgb
+rm -rf ~/.config/voicechain ~/Documents/voicechain
+sudo rm -f /etc/udev/rules.d/99-quadcast2srgb.rules   # if you installed it
+sudo udevadm control --reload-rules
 ```

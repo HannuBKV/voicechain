@@ -408,6 +408,76 @@ function render() {
   renderLim();
 }
 
+/* ---------------------------------------------------------------- lighting */
+
+let led = null;
+
+function renderLed() {
+  if (!led) return;
+  const pill = $('#ledStatus');
+  if (!led.available) {
+    pill.textContent = 'Not installed'; pill.className = 'pill small warn';
+  } else if (led.device_present && led.service_active) {
+    pill.textContent = 'Connected'; pill.className = 'pill small on';
+  } else if (led.device_present) {
+    pill.textContent = 'Idle'; pill.className = 'pill small';
+  } else {
+    pill.textContent = 'Waiting for mic'; pill.className = 'pill small';
+  }
+
+  const box = $('#ledPresets');
+  box.innerHTML = '';
+  for (const preset of led.presets) {
+    const btn = h('button', 'ledpreset' + (led.active === preset.id ? ' active' : ''));
+    btn.type = 'button';
+    const sw = h('div', 'swatch');
+    const colors = (preset.colors && preset.colors.length) ? preset.colors : ['#000000'];
+    sw.style.background = colors.length > 1 ? `linear-gradient(90deg, ${colors.join(', ')})` : colors[0];
+    btn.appendChild(sw);
+    btn.appendChild(h('div', 'lname', preset.name));
+    btn.appendChild(h('div', 'ldesc', preset.desc));
+    btn.addEventListener('click', () => selectLedPreset(preset.id));
+    box.appendChild(btn);
+  }
+
+  const hint = $('#ledHint');
+  if (!led.available) {
+    hint.textContent = 'LED controller not installed — run ./install.sh to fetch quadcast2srgb and enable the lighting service.';
+  } else if (!led.udev_rule_installed) {
+    hint.textContent = 'udev rule 99-quadcast2srgb.rules is not installed, so your user cannot open the QuadCast 2 S controller. See README.';
+  } else if (!led.device_present) {
+    hint.textContent = 'No QuadCast 2 S controller on USB yet. Pick a preset — it applies as soon as the mic is plugged in.';
+  } else if (!led.service_active) {
+    hint.textContent = 'Pick a preset to start the LED service.';
+  } else {
+    const act = led.presets.find((p) => p.id === led.active);
+    hint.textContent = act ? `Active: ${act.name}` : 'Pick a preset below.';
+  }
+}
+
+async function refreshLed(force) {
+  try {
+    const r = await api('/api/led');
+    const next = JSON.stringify(r.led);
+    if (force || next !== JSON.stringify(led)) {
+      led = r.led;
+      renderLed();
+    }
+  } catch (err) { /* ignore */ }
+}
+
+async function selectLedPreset(id) {
+  try {
+    const r = await api('/api/led/use', { preset: id });
+    led = r.led;
+    renderLed();
+    const preset = led.presets.find((p) => p.id === id);
+    if (preset) setMsg(`Lighting: ${preset.name}`, 'ok');
+  } catch (err) {
+    setMsg(err.message, 'err');
+  }
+}
+
 /* ---------------------------------------------------------------- actions */
 
 async function selectProfile(name) {
@@ -501,11 +571,13 @@ async function refreshLight() {
       next.active.using_voicechain_default !== state.active.using_voicechain_default ||
       next.profiles.length !== state.profiles.length ||
       next.devices.length !== state.devices.length;
-    if (!changed) return;
-    state = next;
-    if (!dirty) params = clone(next.params);
-    render();
+    if (changed) {
+      state = next;
+      if (!dirty) params = clone(next.params);
+      render();
+    }
   } catch (err) { /* ignore */ }
+  refreshLed();
 }
 
 /* ---------------------------------------------------------------- boot */
@@ -564,6 +636,7 @@ async function boot() {
     params = clone(state.params);
     dirty = false;
     render();
+    refreshLed(true);
     meterLoop();
     setInterval(refreshLight, 4000);
   } catch (err) {

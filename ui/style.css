@@ -55,6 +55,20 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
 }
 .pill.on { color: #d9c6e6; border-color: #5a3a63; background: #241a2d; }
 .pill.warn { color: var(--warn); border-color: #5a4630; background: #2a2119; }
+.pill.small { padding: 3px 9px; font-size: 11px; }
+
+.ledgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.ledpreset {
+  text-align: left; cursor: pointer;
+  background: var(--panel-2); border: 1px solid var(--border-soft);
+  border-radius: 9px; padding: 8px 10px; color: var(--text);
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.ledpreset:hover { border-color: #443a63; }
+.ledpreset.active { border-color: #6d4a70; background: #261c33; }
+.ledpreset .swatch { height: 8px; border-radius: 5px; margin-bottom: 7px; border: 1px solid rgba(255, 255, 255, 0.06); }
+.ledpreset .lname { font-weight: 600; font-size: 12.5px; }
+.ledpreset .ldesc { color: var(--muted); font-size: 11px; line-height: 1.3; margin-top: 2px; }
 
 .card {
   background: var(--panel);
@@ -149,14 +163,16 @@ input[type="range"] {
 .disabled { opacity: 0.5; pointer-events: none; }
 
 .bandhead, .bandrow {
-  display: grid; grid-template-columns: 96px 108px minmax(0, 1fr) minmax(0, 110px) 24px;
+  display: grid; grid-template-columns: 96px 118px minmax(0, 1fr) minmax(0, 110px) 24px;
   gap: 10px; align-items: center;
 }
 .bandhead { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; margin: 6px 0 4px; }
 .bandrow { margin: 6px 0; }
 .bandrow select { width: 100%; }
 .freqwrap { display: flex; align-items: center; gap: 4px; }
-.bandrow .freq { width: 66px; }
+.bandrow .freq { width: 78px; -moz-appearance: textfield; appearance: textfield; }
+.bandrow .freq::-webkit-outer-spin-button,
+.bandrow .freq::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .bandrow .gainwrap, .bandrow .qwrap { display: flex; align-items: center; gap: 6px; }
 .bandrow .gval { width: 44px; text-align: right; font-size: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .bandrow .remove {

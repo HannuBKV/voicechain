@@ -4,3 +4,7 @@ __pycache__/
 .cache/
 lib/*.so
 !lib/.gitkeep
+led/bin/
+led/lib/
+led/shaders/
+profiles/voice-custom.json

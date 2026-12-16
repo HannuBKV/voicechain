@@ -1,0 +1,19 @@
+# Indigo - the upstream default: soft indigo-to-blue breathing pulse.
+startup-display = "Solid"
+
+[[display]]
+type = "transition"
+name = "Solid"
+next-display = "Pulse1"
+transition-colors = ["290066", "4d004d"]
+transition-speed = 0.01
+bezier = [0.91, 0.0, 0.83, 0.67]
+
+[[display]]
+type = "pulse-color"
+name = "Pulse1"
+next-display = "Solid"
+color = "#290066"
+end-condition = { type = "time", duration-ms = 2050 }
+cubic-bezier = [0.58, 0.14, 0.89, 0.63]
+pulse-speed = 0.025

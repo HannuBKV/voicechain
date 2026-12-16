@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import voicechain_lib as vcl  # noqa: E402
+import voicechain_led as vled  # noqa: E402
 
 HOST = os.environ.get("VOICECHAIN_UI_HOST", "127.0.0.1")
 PORT = int(os.environ.get("VOICECHAIN_UI_PORT", "17820"))
@@ -378,6 +379,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "state": build_state()})
             elif parsed.path == "/api/meter":
                 self.send_json({"ok": True, "meter": METERS.poll()})
+            elif parsed.path == "/api/led":
+                self.send_json({"ok": True, "led": vled.status()})
             elif parsed.path.startswith("/api/"):
                 self.send_json({"ok": False, "error": "unknown endpoint"}, 404)
             elif parsed.path in ("/favicon.ico", "/favicon.svg", "/apple-touch-icon.png"):
@@ -425,6 +428,9 @@ class Handler(BaseHTTPRequestHandler):
                 if state.get("profile") == name:
                     run_cli("use", "voice-studio")
                 self.send_json({"ok": True, "state": build_state()})
+            elif parsed.path == "/api/led/use":
+                preset = str(body.get("preset", "")).strip().lower()
+                self.send_json({"ok": True, "led": vled.apply(preset)})
             else:
                 self.send_json({"ok": False, "error": "unknown endpoint"}, 404)
         except Exception as exc:  # noqa: BLE001

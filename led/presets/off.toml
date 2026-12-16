@@ -1,0 +1,7 @@
+# Off - all LEDs dark.
+startup-display = "Off"
+
+[[display]]
+type = "solid"
+name = "Off"
+color = "#000000"

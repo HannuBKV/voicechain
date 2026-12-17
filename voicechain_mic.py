@@ -269,6 +269,30 @@ def set_pattern_direct(pattern_id: str) -> dict:
         dev.close()
 
 
+def set_gain_direct(gain: int) -> dict:
+    value = int(gain)
+    if not 0 <= value <= 100:
+        raise ValueError("gain must be between 0 and 100")
+    path = find_hidraw()
+    if path is None:
+        raise MicError("QuadCast 2 S is not connected")
+    dev = MicDevice(path)
+    dev.open()
+    try:
+        dev.set_value(SET_GAIN, value, ack_cmd=SET_GAIN)
+        state = dev.read_state()
+        if state["gain"] != value:
+            raise MicError(f"device answered gain {state['gain']} instead of {value}")
+        cached = load_cached_state() or blank_state()
+        cached.update(state)
+        cached["present"] = True
+        cached["updated"] = time.time()
+        _write_state_file(cached)
+        return public_state(cached)
+    finally:
+        dev.close()
+
+
 def load_cached_state() -> dict | None:
     try:
         data = json.loads(STATE_FILE.read_text())
@@ -343,7 +367,7 @@ class MicMonitor(threading.Thread):
         self._state = blank_state()
         self._stop = threading.Event()
         self._wake = threading.Event()
-        self._pending: list[tuple[str, str, threading.Event, dict]] = []
+        self._pending: list[tuple[str, Any, threading.Event, dict]] = []
         self._device: MicDevice | None = None
         self._first = True
         self._enable_notifications = enable_notifications
@@ -357,9 +381,18 @@ class MicMonitor(threading.Thread):
         pid = str(pattern_id).strip().lower()
         if pid not in PATTERN_BY_ID:
             raise ValueError("pattern must be one of: " + ", ".join(PATTERN_BY_ID))
+        return self._submit("pattern", pid)
+
+    def set_gain(self, gain: int) -> dict:
+        value = int(gain)
+        if not 0 <= value <= 100:
+            raise ValueError("gain must be between 0 and 100")
+        return self._submit("gain", value)
+
+    def _submit(self, action: str, arg: Any) -> dict:
         ev = threading.Event()
         box: dict = {}
-        self._pending.append(("pattern", pid, ev, box))
+        self._pending.append((action, arg, ev, box))
         self._wake.set()
         if not ev.wait(5.0):
             raise MicError("timed out waiting for the QuadCast 2 S")
@@ -419,11 +452,19 @@ class MicMonitor(threading.Thread):
             action, arg, ev, box = self._pending.pop(0)
             try:
                 if action == "pattern":
-                    state = dev.set_pattern(arg)
-                    merged = dict(self._state)
-                    merged.update(state)
-                    merged["present"] = True
-                    self._merge(merged)
+                    state = dev.set_pattern(str(arg))
+                elif action == "gain":
+                    value = int(arg)
+                    dev.set_value(SET_GAIN, value, ack_cmd=SET_GAIN)
+                    state = dev.read_state()
+                    if state["gain"] != value:
+                        raise MicError(f"device answered gain {state['gain']} instead of {value}")
+                else:
+                    raise MicError(f"unknown microphone action: {action}")
+                merged = dict(self._state)
+                merged.update(state)
+                merged["present"] = True
+                self._merge(merged)
                 with self._lock:
                     box["state"] = public_state(self._state)
             except Exception as exc:  # noqa: BLE001

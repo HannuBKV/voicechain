@@ -439,6 +439,15 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == "/api/mic/pattern":
                 pattern = str(body.get("pattern", "")).strip().lower()
                 self.send_json({"ok": True, "mic": MIC.set_pattern(pattern)})
+            elif parsed.path == "/api/mic/gain":
+                raw_gain = body.get("gain")
+                if isinstance(raw_gain, bool) or raw_gain is None:
+                    raise ValueError("gain must be an integer from 0 to 100")
+                try:
+                    gain = int(raw_gain)
+                except (TypeError, ValueError):
+                    raise ValueError("gain must be an integer from 0 to 100") from None
+                self.send_json({"ok": True, "mic": MIC.set_gain(gain)})
             else:
                 self.send_json({"ok": False, "error": "unknown endpoint"}, 404)
         except Exception as exc:  # noqa: BLE001

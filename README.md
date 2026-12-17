@@ -83,6 +83,7 @@ voicechain led use original     # release the LEDs back to the mic's built-in li
 voicechain led status           # LED preset / service / controller / udev state
 voicechain mic status           # QuadCast 2 S: polar pattern, gain, headphone volume, monitor mix, mute
 voicechain mic pattern cardioid # set the hardware polar pattern (cardioid|omnidirectional|stereo|bidirectional)
+voicechain mic gain 70          # set the hardware mic gain (0-100); the front knob works too
 voicechain                      # same as status
 ```
 
@@ -112,9 +113,10 @@ login), and has:
   The meter uses short-lived `pw-record --raw` streams that start when the page
   is open and stop 5 s after it closes.
 - **Microphone** (QuadCast 2 S): four polar-pattern buttons — clicking one sends
-  the hardware command and the active one highlights — plus live readouts for
-  mic gain, headphone volume, monitor mix and the high-pass filter, and the
-  control the front knob adjusted last. GNOME notifications announce polar
+  the hardware command and the active one highlights — a **Mic gain slider**
+  (0–100 %, same HID gain the front knob's gain mode adjusts), live readouts for
+  headphone volume, monitor mix and the high-pass filter, and the control the
+  front knob adjusted last. GNOME notifications announce polar
   pattern, mute, gain, headphone-volume, monitor-mix and high-pass changes, so
   knob use is visible even while a VoiceChain lighting preset drives the LED
   ring. The status pill shows `Connected` / `Muted` / `Not connected`.
@@ -225,7 +227,9 @@ report ID `0x77`, 63-byte payload) using the command set reverse-engineered by
 | headphone volume | `0x89` | — | 0–100 %, USB playback volume, the knob's headphone mode |
 | monitor mix | `0x8A` | `0x0A` | 0–6, the knob's monitor-mix mode |
 
-Knob and button changes arrive as `0x77 <set-id> <value>` reports. `MicMonitor`
+The Mic gain slider (and `voicechain mic gain <0-100>`) writes the same `0x08`
+command the front knob uses. Knob and button changes arrive as
+`0x77 <set-id> <value>` reports. `MicMonitor`
 (in `voicechain_ui.py`) owns the hidraw handle, polls the state, keeps
 `~/.config/voicechain/mic-state.json` fresh, infers which control the knob last
 changed (`knob_mode`) and raises a GNOME notification
@@ -277,8 +281,9 @@ against the designed biquad curve (HPF 80 Hz + −2 dB @ 250 Hz + +2.5 dB @ 3.5 
 from 60 Hz to 16 kHz (RMS deviation 0.00 dB).
 
 **GUI/API:** `/api/state`, `/api/use`, `/api/apply`, `/api/delete`,
-`/api/default`, `/api/meter`, `/api/led`, `/api/led/use`, `/api/mic` and
-`/api/mic/pattern` were called directly and through the page;
+`/api/default`, `/api/meter`, `/api/led`, `/api/led/use`, `/api/mic`,
+`/api/mic/pattern` and `/api/mic/gain` were called directly and through the
+page;
 `voicechain-ui.service` is enabled and running; `ui/app.js` passes `node --check`.
 Lighting preset switching updates `led-active.toml` and restarts
 `voicechain-led.service`; the presets were validated as TOML against the

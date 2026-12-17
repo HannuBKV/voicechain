@@ -411,6 +411,8 @@ function render() {
 
 /* ---------------------------------------------------------------- microphone */
 
+let micGainDragging = false;
+
 function renderMic() {
   const m = state.mic || { present: false, patterns: [], knob_modes: {} };
   const status = $('#micStatus');
@@ -449,6 +451,11 @@ function renderMic() {
     if (barId) $(barId).style.width = Math.max(0, Math.min(100, pct)) + '%';
   };
   setStat('#micGain', m.present ? `${m.gain}%` : '—', '#micGainBar', m.present ? m.gain : 0);
+  const gainRange = $('#micGainRange');
+  if (gainRange) {
+    gainRange.disabled = !m.present;
+    if (!micGainDragging && m.present) gainRange.value = m.gain;
+  }
   setStat('#micPlay', m.present ? `${m.playback_volume}%` : '—', '#micPlayBar', m.present ? m.playback_volume : 0);
   const mixPct = m.present ? Math.round(m.mix * 100 / 6) : 0;
   setStat('#micMix', m.present ? `${mixPct}%` : '—', '#micMixBar', mixPct);
@@ -661,6 +668,26 @@ async function refreshLight() {
 /* ---------------------------------------------------------------- boot */
 
 function wire() {
+  const gainRange = $('#micGainRange');
+  gainRange.addEventListener('input', () => {
+    micGainDragging = true;
+    $('#micGain').textContent = `${gainRange.value}%`;
+    $('#micGainBar').style.width = `${gainRange.value}%`;
+  });
+  gainRange.addEventListener('change', async () => {
+    const value = Number(gainRange.value);
+    try {
+      const r = await api('/api/mic/gain', { gain: value });
+      state.mic = r.mic;
+      micGainDragging = false;
+      renderMic();
+      setMsg(`Mic gain: ${value}%`, 'ok');
+    } catch (err) {
+      micGainDragging = false;
+      renderMic();
+      setMsg(err.message, 'err');
+    }
+  });
   $('#eqEnabled').addEventListener('change', (ev) => {
     params.eq.enabled = ev.target.checked;
     touch();

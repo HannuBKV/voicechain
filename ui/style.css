@@ -86,6 +86,8 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
 .micstat .mval { font-weight: 600; font-size: 15px; margin-top: 2px; font-variant-numeric: tabular-nums; }
 .micstat .mbar { height: 4px; border-radius: 3px; background: #2a2440; margin-top: 7px; overflow: hidden; }
 .micstat .mbar i { display: block; height: 100%; width: 0%; background: var(--accent); border-radius: 3px; transition: width 160ms ease; }
+.micstat input[type="range"] { width: 100%; margin: 8px 0 0 0; accent-color: var(--accent); cursor: pointer; }
+.micstat input[type="range"]:disabled { opacity: 0.45; cursor: default; }
 
 .card {
   background: var(--panel);

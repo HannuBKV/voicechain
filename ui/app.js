@@ -96,11 +96,13 @@ function addSlider(parent, opts) {
 function renderStatus() {
   const a = state.active;
   const pill = $('#statusPill');
+  const activeProf = (state.profiles || []).find((p) => p.id === a.profile);
+  const activeLabel = activeProf ? activeProf.name : a.profile;
   if (a.profile && a.source_present) {
-    pill.textContent = 'Active · ' + a.profile;
+    pill.textContent = 'Active · ' + activeLabel;
     pill.className = 'pill on';
   } else if (a.profile) {
-    pill.textContent = 'Not running · ' + a.profile;
+    pill.textContent = 'Not running · ' + activeLabel;
     pill.className = 'pill warn';
   } else {
     pill.textContent = 'Idle';
@@ -114,7 +116,7 @@ function renderProfiles() {
   const box = $('#profiles');
   box.innerHTML = '';
   for (const p of state.profiles) {
-    const item = h('div', 'profile' + (state.active.profile === p.name ? ' active' : ''));
+    const item = h('div', 'profile' + (state.active.profile === p.id ? ' active' : ''));
     const top = h('div', 'pname');
     top.appendChild(h('span', '', p.name));
     if (!p.builtin) {
@@ -125,7 +127,7 @@ function renderProfiles() {
         ev.stopPropagation();
         if (!confirm(`Delete profile "${p.name}"?`)) return;
         try {
-          const r = await api('/api/delete', { name: p.name });
+          const r = await api('/api/delete', { name: p.id });
           state = r.state;
           params = clone(state.params);
           dirty = false;
@@ -139,7 +141,7 @@ function renderProfiles() {
     }
     item.appendChild(top);
     if (p.desc) item.appendChild(h('div', 'pdesc', p.desc));
-    item.addEventListener('click', () => selectProfile(p.name));
+    item.addEventListener('click', () => selectProfile(p.id));
     box.appendChild(item);
   }
 }
@@ -573,7 +575,7 @@ async function selectProfile(name) {
     params = clone(state.params);
     dirty = false;
     $('#applyBtn').classList.remove('attention');
-    const prof = state.profiles.find((p) => p.name === name);
+    const prof = state.profiles.find((p) => p.id === name);
     $('#saveName').value = prof && !prof.builtin ? name : 'voice-custom';
     setMsg('');
     render();
@@ -705,7 +707,7 @@ function wire() {
   });
   $('#micSelect').addEventListener('change', async (ev) => {
     const mic = ev.target.value;
-    const profile = state.active.profile || (state.profiles[0] && state.profiles[0].name);
+    const profile = state.active.profile || (state.profiles[0] && state.profiles[0].id);
     if (!mic || !profile) return;
     try {
       const r = await api('/api/use', { profile, mic });

@@ -293,6 +293,25 @@ def set_gain_direct(gain: int) -> dict:
         dev.close()
 
 
+def apply_hardware(gain: int | None = None, pattern: str | None = None) -> dict | None:
+    """Best-effort apply of a profile's hardware defaults (mic gain, polar pattern)."""
+    path = find_hidraw()
+    if path is None:
+        return None
+    dev = MicDevice(path)
+    dev.open()
+    try:
+        if isinstance(pattern, str) and pattern in PATTERN_BY_ID:
+            dev.set_value(SET_PATTERN, PATTERN_BY_ID[pattern]["raw"], ack_cmd=SET_PATTERN)
+        if gain is not None:
+            value = int(gain)
+            if 0 <= value <= 100:
+                dev.set_value(SET_GAIN, value, ack_cmd=SET_GAIN)
+        return dev.read_state()
+    finally:
+        dev.close()
+
+
 def load_cached_state() -> dict | None:
     try:
         data = json.loads(STATE_FILE.read_text())

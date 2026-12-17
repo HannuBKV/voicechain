@@ -158,6 +158,19 @@ Profiles are JSON parameter files in `profiles/<name>.json`; `voicechain_lib.py`
 renders them into the PipeWire graph on every `voicechain use`. Add a profile by
 copying an existing JSON file or saving one from the GUI.
 
+Optional metadata beyond the DSP parameters:
+
+- `label` — display name shown in the panel and `voicechain list`; the file
+  stem remains the id used on the command line (e.g. `hannus-voice` shows as
+  **Hannu's Voice**).
+- `hardware` — `{"gain": 70, "pattern": "cardioid"}`; when the profile is
+  activated with `voicechain use`, those QuadCast 2 S settings are applied
+  over HID (best-effort; ignored if the mic is absent).
+
+Both are kept when a profile is re-saved from the UI. Switching to a profile
+whose rendered graph is identical to the running one does not restart
+`filter-chain.service`, so PipeWire clients (OBS) keep their capture stream.
+
 ### Lighting presets (QuadCast 2 S)
 
 LED control uses [quadcast2srgb](https://github.com/MuffinMario/quadcast2Srgb)

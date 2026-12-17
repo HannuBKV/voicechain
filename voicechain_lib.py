@@ -119,9 +119,11 @@ def list_profiles() -> list[dict]:
     for path in sorted(PROFILE_DIR.glob("*.json")):
         try:
             data = json.loads(path.read_text())
+            label = data.get("label")
             out.append(
                 {
-                    "name": path.stem,
+                    "id": path.stem,
+                    "name": str(label) if isinstance(label, str) and label.strip() else path.stem,
                     "desc": str(data.get("desc", "")),
                     "builtin": path.stem in BUILTIN_PROFILES,
                 }
@@ -129,6 +131,16 @@ def list_profiles() -> list[dict]:
         except (json.JSONDecodeError, OSError):
             continue
     return out
+
+
+def profile_extras(name: str) -> dict:
+    """Raw profile JSON extras that are not DSP parameters (label, hardware defaults)."""
+    path = PROFILE_DIR / f"{name}.json"
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def load_profile(name: str) -> dict:
@@ -143,9 +155,18 @@ def load_profile(name: str) -> dict:
 def save_profile(name: str, params: dict) -> dict:
     if not _profile_name_ok(name):
         raise ValueError("profile name must be 2-32 chars: lowercase letters, digits, - or _")
-    data = normalize(params)
-    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
     path = PROFILE_DIR / f"{name}.json"
+    data = normalize(params)
+    # Keep metadata that is not part of the DSP parameter schema when a
+    # profile is re-saved from the UI (display label, hardware defaults).
+    existing = profile_extras(name)
+    label = existing.get("label")
+    if isinstance(label, str) and label.strip():
+        data["label"] = label.strip()[:60]
+    hardware = existing.get("hardware")
+    if isinstance(hardware, dict):
+        data["hardware"] = hardware
+    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n")
     tmp.replace(path)

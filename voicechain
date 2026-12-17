@@ -192,7 +192,8 @@ def journal_tail(lines: int = 8) -> str:
 
 def cmd_list(_args) -> int:
     for profile in vcl.list_profiles():
-        print(f"{profile['name']:<16} {profile['desc']}")
+        title = profile["name"] if profile["name"] == profile["id"] else f"{profile['name']} [{profile['id']}]"
+        print(f"{title:<28} {profile['desc']}")
     return 0
 
 
@@ -213,13 +214,29 @@ def cmd_use(args) -> int:
     if re.search(r"@[A-Z_]+@", text):
         die(f"profile {args.profile} still has unresolved placeholders")
 
-    CONF_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = ACTIVE.with_suffix(".conf.tmp")
-    tmp.write_text(text)
-    os.replace(tmp, ACTIVE)
+    def graph_body(conf: str) -> str:
+        # The first line is a generated comment naming the profile; compare the
+        # actual filter graph only.
+        return "\n".join(line for line in conf.splitlines() if not line.startswith("#"))
 
-    restart_service()
-    node = wait_for_node(SOURCE_NAME, present=True)
+    CONF_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        existing = ACTIVE.read_text() if ACTIVE.exists() else None
+    except OSError:
+        existing = None
+    unchanged = existing is not None and graph_body(existing) == graph_body(text)
+    node = None
+    if unchanged:
+        # Same rendered graph (e.g. switching between two profiles with the
+        # same DSP settings): keep the running filter chain alive so PipeWire
+        # clients such as OBS do not lose their capture stream.
+        node = has_node(SOURCE_NAME)
+    if not unchanged or node is None:
+        tmp = ACTIVE.with_suffix(".conf.tmp")
+        tmp.write_text(text)
+        os.replace(tmp, ACTIVE)
+        restart_service()
+        node = wait_for_node(SOURCE_NAME, present=True)
     state.update({"profile": args.profile, "mic": mic})
     save_state(state)
 
@@ -234,6 +251,14 @@ def cmd_use(args) -> int:
     print(f"Source  : VoiceChain Mic (node id {node['id']})")
     if not target:
         print("Warning : the target microphone is not in PipeWire right now.", file=sys.stderr)
+    hardware = vcl.profile_extras(args.profile).get("hardware")
+    if isinstance(hardware, dict):
+        try:
+            hw = vmic.apply_hardware(gain=hardware.get("gain"), pattern=hardware.get("pattern"))
+            if hw:
+                print(f"Hardware: mic gain {hw['gain']}%, {hw['pattern_name']} pattern")
+        except (OSError, vmic.MicError, ValueError):
+            pass
     print("Pick 'VoiceChain Mic' as the microphone in calls/streaming apps.")
     return 0
 

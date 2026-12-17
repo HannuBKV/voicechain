@@ -84,6 +84,8 @@ voicechain led status           # LED preset / service / controller / udev state
 voicechain mic status           # QuadCast 2 S: polar pattern, gain, headphone volume, monitor mix, mute
 voicechain mic pattern cardioid # set the hardware polar pattern (cardioid|omnidirectional|stereo|bidirectional)
 voicechain mic gain 70          # set the hardware mic gain (0-100); the front knob works too
+voicechain mic mute on          # mute / unmute at the hardware level (same as tapping the mic top)
+voicechain mic sleep on         # soft sleep: mute + dark ring; 'sleep off' wakes and restores lighting
 voicechain                      # same as status
 ```
 
@@ -116,10 +118,11 @@ login), and has:
   the hardware command and the active one highlights — a **Mic gain slider**
   (0–100 %, same HID gain the front knob's gain mode adjusts), live readouts for
   headphone volume, monitor mix and the high-pass filter, and the control the
-  front knob adjusted last. GNOME notifications announce polar
-  pattern, mute, gain, headphone-volume, monitor-mix and high-pass changes, so
-  knob use is visible even while a VoiceChain lighting preset drives the LED
-  ring. The status pill shows `Connected` / `Muted` / `Not connected`.
+  front knob adjusted last, plus **Mute** and **Sleep** buttons. GNOME
+  notifications announce polar pattern, mute, gain, headphone-volume,
+  monitor-mix and high-pass changes, so knob use is visible even while a
+  VoiceChain lighting preset drives the LED ring. The status pill shows
+  `Connected` / `Muted` / `Sleeping` / `Not connected`.
 - **Lighting** (QuadCast 2 S): eight tiles — **Original** first and active by
   default, then the software presets (`synthwave`, `pulse`, `aurora`, `ember`,
   `ice`, `indigo`, `off`) with colour-swatch tiles. **Original** stops and
@@ -241,7 +244,17 @@ report ID `0x77`, 63-byte payload) using the command set reverse-engineered by
 | monitor mix | `0x8A` | `0x0A` | 0–6, the knob's monitor-mix mode |
 
 The Mic gain slider (and `voicechain mic gain <0-100>`) writes the same `0x08`
-command the front knob uses. Knob and button changes arrive as
+command the front knob uses. **Mute** (`voicechain mic mute on|off`, HID
+`0x06`) is the tap-to-mute sensor's command: the firmware gates the audio
+internally and, in Original lighting, the ring goes dark. **Sleep**
+(`voicechain mic sleep on|off`) is a soft sleep: it mutes the mic over HID,
+remembers the active software LED preset, and temporarily switches a software
+preset (`pulse`, `synthwave`, …) to `off` so the ring is dark; **Wake** unmutes
+and restores that preset. In Original mode nothing is changed on the LED side
+because muting already darkens the ring. Sleep state is kept in
+`~/.config/voicechain/mic-sleep.json`. The QuadCast 2 S has no vendor
+power-off/USB-suspend command, so USB power stays on; cutting power needs an
+unplugged/switchable port. Knob and button changes arrive as
 `0x77 <set-id> <value>` reports. `MicMonitor`
 (in `voicechain_ui.py`) owns the hidraw handle, polls the state, keeps
 `~/.config/voicechain/mic-state.json` fresh, infers which control the knob last
@@ -295,8 +308,9 @@ from 60 Hz to 16 kHz (RMS deviation 0.00 dB).
 
 **GUI/API:** `/api/state`, `/api/use`, `/api/apply`, `/api/delete`,
 `/api/default`, `/api/meter`, `/api/led`, `/api/led/use`, `/api/mic`,
-`/api/mic/pattern` and `/api/mic/gain` were called directly and through the
-page;
+`/api/mic/pattern`, `/api/mic/gain`, `/api/mic/mute` and `/api/mic/sleep` were
+called directly and through the page; mute toggles HID `0x06` (read back), and
+sleep muted + darkened software LEDs and wake restored the preset;
 `voicechain-ui.service` is enabled and running; `ui/app.js` passes `node --check`.
 Lighting preset switching updates `led-active.toml` and restarts
 `voicechain-led.service`; the presets were validated as TOML against the
@@ -362,6 +376,10 @@ claiming the current mode.
   pattern, mute and high-pass are reported explicitly and arrive as events.
 - `0x89` (headphone volume) is the microphone's own 0–100 scale, not the raw USB
   PCM value; `0x8A` (monitor mix) is a small 0–6 scale (displayed as %).
+- Sleep is a **soft sleep** (HID mute + dark ring): the QuadCast 2 S has no
+  documented sleep or USB-power-off command and its USB interface stays
+  powered. Unplugging it, or using a switchable USB port, is the only way to
+  remove USB power.
 
 ## Files
 

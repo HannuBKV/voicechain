@@ -421,12 +421,25 @@ function renderMic() {
   if (!m.present) {
     status.textContent = 'Not connected';
     status.className = 'pill small warn';
+  } else if (m.sleeping) {
+    status.textContent = 'Sleeping';
+    status.className = 'pill small';
   } else if (m.muted) {
     status.textContent = 'Muted';
     status.className = 'pill small warn';
   } else {
     status.textContent = 'Connected';
     status.className = 'pill small on';
+  }
+  const muteBtn = $('#micMuteBtn');
+  const sleepBtn = $('#micSleepBtn');
+  if (muteBtn) {
+    muteBtn.disabled = !m.present;
+    muteBtn.textContent = m.muted ? 'Unmute' : 'Mute';
+  }
+  if (sleepBtn) {
+    sleepBtn.disabled = !m.present;
+    sleepBtn.textContent = m.sleeping ? 'Wake' : 'Sleep';
   }
 
   const box = $('#micPatterns');
@@ -670,6 +683,30 @@ async function refreshLight() {
 /* ---------------------------------------------------------------- boot */
 
 function wire() {
+  $('#micMuteBtn').addEventListener('click', async () => {
+    const muted = !(state.mic && state.mic.muted);
+    try {
+      const r = await api('/api/mic/mute', { muted });
+      state.mic = r.mic;
+      if (r.led) { led = r.led; renderLed(); }
+      renderMic();
+      setMsg(muted ? 'Microphone muted' : 'Microphone live', 'ok');
+    } catch (err) {
+      setMsg(err.message, 'err');
+    }
+  });
+  $('#micSleepBtn').addEventListener('click', async () => {
+    const sleepOn = !(state.mic && state.mic.sleeping);
+    try {
+      const r = await api('/api/mic/sleep', { sleep: sleepOn });
+      state.mic = r.mic;
+      if (r.led) { led = r.led; renderLed(); }
+      renderMic();
+      setMsg(sleepOn ? 'Microphone asleep (muted, ring off)' : 'Microphone awake', 'ok');
+    } catch (err) {
+      setMsg(err.message, 'err');
+    }
+  });
   const gainRange = $('#micGainRange');
   gainRange.addEventListener('input', () => {
     micGainDragging = true;

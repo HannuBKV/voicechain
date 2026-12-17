@@ -312,6 +312,27 @@ def apply_hardware(gain: int | None = None, pattern: str | None = None) -> dict 
         dev.close()
 
 
+def set_mute_direct(muted: bool) -> dict:
+    path = find_hidraw()
+    if path is None:
+        raise MicError("QuadCast 2 S is not connected")
+    dev = MicDevice(path)
+    dev.open()
+    try:
+        dev.set_value(SET_MUTE, 1 if muted else 0, ack_cmd=SET_MUTE)
+        state = dev.read_state()
+        if state["muted"] != bool(muted):
+            raise MicError("microphone did not change its mute state")
+        cached = load_cached_state() or blank_state()
+        cached.update(state)
+        cached["present"] = True
+        cached["updated"] = time.time()
+        _write_state_file(cached)
+        return public_state(cached)
+    finally:
+        dev.close()
+
+
 def load_cached_state() -> dict | None:
     try:
         data = json.loads(STATE_FILE.read_text())
@@ -408,6 +429,9 @@ class MicMonitor(threading.Thread):
             raise ValueError("gain must be between 0 and 100")
         return self._submit("gain", value)
 
+    def set_mute(self, muted: bool) -> dict:
+        return self._submit("mute", bool(muted))
+
     def _submit(self, action: str, arg: Any) -> dict:
         ev = threading.Event()
         box: dict = {}
@@ -478,6 +502,12 @@ class MicMonitor(threading.Thread):
                     state = dev.read_state()
                     if state["gain"] != value:
                         raise MicError(f"device answered gain {state['gain']} instead of {value}")
+                elif action == "mute":
+                    want = bool(arg)
+                    dev.set_value(SET_MUTE, 1 if want else 0, ack_cmd=SET_MUTE)
+                    state = dev.read_state()
+                    if state["muted"] != want:
+                        raise MicError("microphone did not change its mute state")
                 else:
                     raise MicError(f"unknown microphone action: {action}")
                 merged = dict(self._state)

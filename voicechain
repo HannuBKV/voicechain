@@ -377,6 +377,8 @@ def cmd_mic(args) -> int:
         if not st or not st.get("present"):
             print("Mic     : QuadCast 2 S not connected (03f0:0d84 HID not accessible; check the udev rule)")
             return 0
+        if st.get("sleeping"):
+            print("Sleep   : on (microphone muted, ring dark)")
         print(f"Mic     : {st['pattern_name']} | muted={'yes' if st['muted'] else 'no'} | high-pass={'on' if st['high_pass'] else 'off'}")
         mix_pct = round((st.get("mix") or 0) * 100 / vmic.MIX_MAX)
         print(f"Levels  : mic gain={st['gain']}%  headphone={st['playback_volume']}%  monitor mix={mix_pct}%")
@@ -433,7 +435,34 @@ def cmd_mic(args) -> int:
                 die(str(exc))
         print(f"Polar pattern -> {st['pattern_name']}")
         return 0
-    die("usage: voicechain mic status | pattern <" + "|".join(vmic.PATTERN_BY_ID) + ">")
+    if action in ("mute", "sleep"):
+        if not args.arg:
+            die(f"usage: voicechain mic {action} <on|off>")
+        value = args.arg.strip().lower() in ("on", "true", "1", "yes")
+        if args.arg.strip().lower() not in ("on", "off", "true", "false", "1", "0", "yes", "no"):
+            die(f"usage: voicechain mic {action} <on|off>")
+        endpoint = "/api/mic/mute" if action == "mute" else "/api/mic/sleep"
+        payload = {"muted": value} if action == "mute" else {"sleep": value}
+        st = None
+        try:
+            req = urllib.request.Request(
+                "http://127.0.0.1:17820" + endpoint,
+                data=json.dumps(payload).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                st = json.load(resp)["mic"]
+        except Exception:
+            try:
+                st = vmic.set_mute_direct(value if action == "mute" else value)
+            except (vmic.MicError, ValueError) as exc:
+                die(str(exc))
+        if action == "mute":
+            print(f"Microphone -> {'muted' if st['muted'] else 'live'}")
+        else:
+            print(f"Microphone -> {'asleep (muted, ring off)' if value else 'awake'}")
+        return 0
 
 
 def die(message: str) -> "NoReturn":  # type: ignore[name-defined]
@@ -472,8 +501,8 @@ def main() -> int:
     p_led.add_argument("preset", nargs="?", help="LED preset id for 'led use'")
     p_led.set_defaults(func=cmd_led)
 
-    p_mic = sub.add_parser("mic", help="QuadCast 2 S status, polar pattern & gain (status | pattern <name> | gain <0-100>)")
-    p_mic.add_argument("mic_action", nargs="?", default="status", choices=["status", "pattern", "gain"])
+    p_mic = sub.add_parser("mic", help="QuadCast 2 S status, polar pattern, gain, mute & sleep (status | pattern <name> | gain <0-100> | mute on|off | sleep on|off)")
+    p_mic.add_argument("mic_action", nargs="?", default="status", choices=["status", "pattern", "gain", "mute", "sleep"])
     p_mic.add_argument("arg", nargs="?", help="pattern id for 'mic pattern' or 0-100 for 'mic gain'")
     p_mic.set_defaults(func=cmd_mic)
 

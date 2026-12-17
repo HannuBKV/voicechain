@@ -32,6 +32,72 @@ import voicechain_mic as vmic  # noqa: E402
 
 HOST = os.environ.get("VOICECHAIN_UI_HOST", "127.0.0.1")
 PORT = int(os.environ.get("VOICECHAIN_UI_PORT", "17820"))
+
+SLEEP_FILE = Path.home() / ".config" / "voicechain" / "mic-sleep.json"
+_SLEEP_LOCK = threading.Lock()
+
+
+def _sleep_info() -> dict:
+    try:
+        data = json.loads(SLEEP_FILE.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {"sleeping": False, "led_prev": None}
+    return data if isinstance(data, dict) else {"sleeping": False, "led_prev": None}
+
+
+def sleep_is_on() -> bool:
+    return bool(_sleep_info().get("sleeping"))
+
+
+def mic_view(snapshot: dict | None = None) -> dict:
+    data = MIC.snapshot() if snapshot is None else dict(snapshot)
+    data["sleeping"] = sleep_is_on()
+    return data
+
+
+def sleep_enter() -> dict:
+    """Mute the microphone at the hardware level and darken the ring."""
+    with _SLEEP_LOCK:
+        led_prev = vled.active_preset_id()
+        led_switched = False
+        if led_prev and led_prev not in ("original", "off"):
+            try:
+                vled.apply("off")
+                led_switched = True
+            except Exception:  # noqa: BLE001 - LED failure must not block muting
+                pass
+        try:
+            MIC.set_mute(True)
+        except Exception:
+            if led_switched and isinstance(led_prev, str):
+                try:
+                    vled.apply(led_prev)
+                except Exception:  # noqa: BLE001
+                    pass
+            raise
+        SLEEP_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SLEEP_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps({"sleeping": True, "led_prev": led_prev}))
+        tmp.replace(SLEEP_FILE)
+        return mic_view()
+
+
+def sleep_wake() -> dict:
+    """Unmute the microphone and restore the lighting preset changed by sleep."""
+    with _SLEEP_LOCK:
+        MIC.set_mute(False)
+        info = _sleep_info()
+        prev = info.get("led_prev")
+        if isinstance(prev, str) and prev not in ("original", "off"):
+            try:
+                vled.apply(prev)
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            SLEEP_FILE.unlink()
+        except OSError:
+            pass
+        return mic_view()
 UI_DIR = ROOT / "ui"
 CLI = [sys.executable, str(ROOT / "voicechain")]
 SOURCE_NAME = "voicechain_source"
@@ -162,7 +228,7 @@ def build_state() -> dict:
             {"id": "rnnoise", "name": "RNNoise"},
             {"id": "bypass", "name": "Off"},
         ],
-        "mic": MIC.snapshot(),
+        "mic": mic_view(),
     }
 
 
@@ -385,7 +451,7 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == "/api/led":
                 self.send_json({"ok": True, "led": vled.status()})
             elif parsed.path == "/api/mic":
-                self.send_json({"ok": True, "mic": MIC.snapshot()})
+                self.send_json({"ok": True, "mic": mic_view()})
             elif parsed.path.startswith("/api/"):
                 self.send_json({"ok": False, "error": "unknown endpoint"}, 404)
             elif parsed.path in ("/favicon.ico", "/favicon.svg", "/apple-touch-icon.png"):
@@ -438,7 +504,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "led": vled.apply(preset)})
             elif parsed.path == "/api/mic/pattern":
                 pattern = str(body.get("pattern", "")).strip().lower()
-                self.send_json({"ok": True, "mic": MIC.set_pattern(pattern)})
+                self.send_json({"ok": True, "mic": mic_view(MIC.set_pattern(pattern))})
             elif parsed.path == "/api/mic/gain":
                 raw_gain = body.get("gain")
                 if isinstance(raw_gain, bool) or raw_gain is None:
@@ -447,7 +513,22 @@ class Handler(BaseHTTPRequestHandler):
                     gain = int(raw_gain)
                 except (TypeError, ValueError):
                     raise ValueError("gain must be an integer from 0 to 100") from None
-                self.send_json({"ok": True, "mic": MIC.set_gain(gain)})
+                self.send_json({"ok": True, "mic": mic_view(MIC.set_gain(gain))})
+            elif parsed.path == "/api/mic/mute":
+                raw_muted = body.get("muted")
+                if not isinstance(raw_muted, bool):
+                    raise ValueError("muted must be true or false")
+                if not raw_muted and sleep_is_on():
+                    mic = sleep_wake()
+                else:
+                    mic = mic_view(MIC.set_mute(raw_muted))
+                self.send_json({"ok": True, "mic": mic, "led": vled.status()})
+            elif parsed.path == "/api/mic/sleep":
+                raw_sleep = body.get("sleep")
+                if not isinstance(raw_sleep, bool):
+                    raise ValueError("sleep must be true or false")
+                mic = sleep_enter() if raw_sleep else sleep_wake()
+                self.send_json({"ok": True, "mic": mic, "led": vled.status()})
             else:
                 self.send_json({"ok": False, "error": "unknown endpoint"}, 404)
         except Exception as exc:  # noqa: BLE001

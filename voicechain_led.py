@@ -24,7 +24,9 @@ LOCAL_BIN = Path.home() / ".local" / "bin" / "qc2srgb"
 SERVICE = "voicechain-led.service"
 LEGACY_SERVICE = "quadcast2srgb.service"
 UDEV_RULES = (
-    Path("/etc/udev/rules.d/99-quadcast2srgb.rules"),
+    Path("/etc/udev/rules.d/70-voicechain.rules"),
+    Path("/usr/lib/udev/rules.d/70-voicechain.rules"),
+    Path("/etc/udev/rules.d/99-quadcast2srgb.rules"),  # legacy rule name (installed before the rename)
     Path("/usr/lib/udev/rules.d/99-quadcast2srgb.rules"),
 )
 

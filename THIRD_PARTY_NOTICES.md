@@ -19,6 +19,12 @@ time; they remain under their own licenses:
 | `libhidapi-hidraw0`, `libportaudio2` runtime libraries | loaded by `qc2srgb` | own upstream licenses (hidapi, PortAudio) | Ubuntu archive packages |
 | PipeWire (`param_eq` builtin, `filter-chain` host) | EQ and hosting the filter graph | MIT | [pipewire.org](https://pipewire.org/) — runtime dependency, not bundled |
 
+**Protocol reference.** The QuadCast 2 S HID command IDs and report layout used
+by `voicechain_mic.py` were taken from the protocol notes of
+[OpenHyperX](https://github.com/chase-irql/OpenHyperX) (GPL-3.0-only). No
+OpenHyperX code is copied or linked; the Python client here is an independent
+implementation of the wire protocol.
+
 If you redistribute a bundle that includes these downloaded binaries, keep their
 license texts and source offers with it. `swh-plugins` source is in the Ubuntu
 archive (`apt-get source swh-plugins`); the other sources are the upstream

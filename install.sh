@@ -61,10 +61,11 @@ if ! systemctl --user is-active --quiet filter-chain.service; then
     echo "  systemctl --user enable --now filter-chain.service" >&2
 fi
 
-if [ "$LED_OK" = 1 ] && [ ! -f /etc/udev/rules.d/99-quadcast2srgb.rules ] && [ ! -f /usr/lib/udev/rules.d/99-quadcast2srgb.rules ]; then
+if [ "$LED_OK" = 1 ] && [ ! -f /etc/udev/rules.d/70-voicechain.rules ] && [ ! -f /usr/lib/udev/rules.d/70-voicechain.rules ]; then
     echo
-    echo "One root step lets your user open the QuadCast 2 S LED controller (03f0:02b5):"
-    echo "  sudo install -m 644 \"$ROOT/udev/99-quadcast2srgb.rules\" /etc/udev/rules.d/"
+    echo "One root step lets your user open the QuadCast 2 S HID interfaces (03f0:02b5 + 03f0:0d84):"
+    echo "  sudo install -m 644 \"$ROOT/udev/70-voicechain.rules\" /etc/udev/rules.d/"
+    echo "  sudo rm -f /etc/udev/rules.d/99-quadcast2srgb.rules"
     echo "  sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=hidraw"
 fi
 

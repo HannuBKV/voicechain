@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -22,6 +23,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import voicechain_lib as vcl  # noqa: E402
 import voicechain_led as vled  # noqa: E402
+import voicechain_mic as vmic  # noqa: E402
 
 LIB_DIR = ROOT / "lib"
 PROFILE_DIR = ROOT / "profiles"
@@ -336,6 +338,53 @@ def cmd_led(args) -> int:
         die(str(exc))
 
 
+def cmd_mic(args) -> int:
+    action = getattr(args, "mic_action", None) or "status"
+    if action == "status":
+        st = None
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:17820/api/state", timeout=2) as resp:
+                st = json.load(resp).get("state", {}).get("mic")
+        except Exception:
+            st = None
+        if not st:
+            st = vmic.load_cached_state()
+        if not st or not st.get("present"):
+            print("Mic     : QuadCast 2 S not connected (03f0:0d84 HID not accessible; check the udev rule)")
+            return 0
+        print(f"Mic     : {st['pattern_name']} | muted={'yes' if st['muted'] else 'no'} | high-pass={'on' if st['high_pass'] else 'off'}")
+        mix_pct = round((st.get("mix") or 0) * 100 / vmic.MIX_MAX)
+        print(f"Levels  : mic gain={st['gain']}%  headphone={st['playback_volume']}%  monitor mix={mix_pct}%")
+        if st.get("knob_mode"):
+            print(f"Knob    : last adjusted {vmic.KNOB_MODES.get(st['knob_mode'], st['knob_mode'])}")
+        print("Patterns: " + ", ".join(p["id"] for p in vmic.PATTERNS))
+        return 0
+    if action == "pattern":
+        if not args.pattern:
+            die("usage: voicechain mic pattern <" + "|".join(vmic.PATTERN_BY_ID) + ">")
+        name = args.pattern.lower()
+        if name not in vmic.PATTERN_BY_ID:
+            die("pattern must be one of: " + ", ".join(vmic.PATTERN_BY_ID))
+        st = None
+        try:
+            req = urllib.request.Request(
+                "http://127.0.0.1:17820/api/mic/pattern",
+                data=json.dumps({"pattern": name}).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                st = json.load(resp)["mic"]
+        except Exception:
+            try:
+                st = vmic.set_pattern_direct(name)
+            except (vmic.MicError, ValueError) as exc:
+                die(str(exc))
+        print(f"Polar pattern -> {st['pattern_name']}")
+        return 0
+    die("usage: voicechain mic status | pattern <" + "|".join(vmic.PATTERN_BY_ID) + ">")
+
+
 def die(message: str) -> "NoReturn":  # type: ignore[name-defined]
     print(f"voicechain: {message}", file=sys.stderr)
     raise SystemExit(1)
@@ -371,6 +420,11 @@ def main() -> int:
     p_led.add_argument("led_action", nargs="?", default="status", choices=["list", "status", "use"])
     p_led.add_argument("preset", nargs="?", help="LED preset id for 'led use'")
     p_led.set_defaults(func=cmd_led)
+
+    p_mic = sub.add_parser("mic", help="QuadCast 2 S status & polar pattern (status | pattern <name>)")
+    p_mic.add_argument("mic_action", nargs="?", default="status", choices=["status", "pattern"])
+    p_mic.add_argument("pattern", nargs="?", help="polar pattern id for 'mic pattern'")
+    p_mic.set_defaults(func=cmd_mic)
 
     args = parser.parse_args()
     if not getattr(args, "func", None):

@@ -95,6 +95,37 @@
 
         <div class="card">
           <div class="cardhead">
+            <h2>Microphone</h2>
+            <span class="pill small" id="micStatus">…</span>
+          </div>
+          <div class="micpattern" id="micPatterns"></div>
+          <p class="hint" id="micPatternDesc"></p>
+          <div class="micstats">
+            <div class="micstat">
+              <div class="mlabel">Mic gain</div>
+              <div class="mval" id="micGain">—</div>
+              <div class="mbar"><i id="micGainBar"></i></div>
+            </div>
+            <div class="micstat">
+              <div class="mlabel">Headphone volume</div>
+              <div class="mval" id="micPlay">—</div>
+              <div class="mbar"><i id="micPlayBar"></i></div>
+            </div>
+            <div class="micstat">
+              <div class="mlabel">Monitor mix</div>
+              <div class="mval" id="micMix">—</div>
+              <div class="mbar"><i id="micMixBar"></i></div>
+            </div>
+            <div class="micstat">
+              <div class="mlabel">High-pass filter</div>
+              <div class="mval" id="micHp">—</div>
+            </div>
+          </div>
+          <p class="hint" id="micKnobHint"></p>
+        </div>
+
+        <div class="card">
+          <div class="cardhead">
             <h2>Lighting</h2>
             <span class="pill small" id="ledStatus">…</span>
           </div>

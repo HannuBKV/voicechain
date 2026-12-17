@@ -1,0 +1,11 @@
+# VoiceChain: give the desktop user access to the HyperX QuadCast 2 S HID devices
+#   03f0:02b5  controller (LED ring / RGB, vendor HID collections)
+#   03f0:0d84  microphone audio device (vendor HID: mute, polar pattern, gain,
+#              monitor mix, high-pass, knob mode events)
+#
+# The file name matters: systemd's 73-seat-late.rules applies the uaccess ACL for
+# devices tagged here, so TAG+="uaccess" must be set by a rule numbered BEFORE
+# 73 (a 99-* rule sets the tag in the udev db but never gets an ACL). The
+# plugdev fallback keeps the nodes usable without an active desktop seat.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="03f0", ATTRS{idProduct}=="02b5", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="03f0", ATTRS{idProduct}=="0d84", MODE="0660", GROUP="plugdev", TAG+="uaccess"

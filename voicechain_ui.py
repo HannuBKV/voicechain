@@ -28,6 +28,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import voicechain_lib as vcl  # noqa: E402
 import voicechain_led as vled  # noqa: E402
+import voicechain_mic as vmic  # noqa: E402
 
 HOST = os.environ.get("VOICECHAIN_UI_HOST", "127.0.0.1")
 PORT = int(os.environ.get("VOICECHAIN_UI_PORT", "17820"))
@@ -161,6 +162,7 @@ def build_state() -> dict:
             {"id": "rnnoise", "name": "RNNoise"},
             {"id": "bypass", "name": "Off"},
         ],
+        "mic": MIC.snapshot(),
     }
 
 
@@ -308,6 +310,7 @@ class MeterManager:
 
 
 METERS = MeterManager()
+MIC = vmic.MicMonitor()
 
 
 # --------------------------------------------------------------------------- HTTP
@@ -381,6 +384,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "meter": METERS.poll()})
             elif parsed.path == "/api/led":
                 self.send_json({"ok": True, "led": vled.status()})
+            elif parsed.path == "/api/mic":
+                self.send_json({"ok": True, "mic": MIC.snapshot()})
             elif parsed.path.startswith("/api/"):
                 self.send_json({"ok": False, "error": "unknown endpoint"}, 404)
             elif parsed.path in ("/favicon.ico", "/favicon.svg", "/apple-touch-icon.png"):
@@ -431,6 +436,9 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == "/api/led/use":
                 preset = str(body.get("preset", "")).strip().lower()
                 self.send_json({"ok": True, "led": vled.apply(preset)})
+            elif parsed.path == "/api/mic/pattern":
+                pattern = str(body.get("pattern", "")).strip().lower()
+                self.send_json({"ok": True, "mic": MIC.set_pattern(pattern)})
             else:
                 self.send_json({"ok": False, "error": "unknown endpoint"}, 404)
         except Exception as exc:  # noqa: BLE001
@@ -439,6 +447,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> int:
     server = ThreadingHTTPServer((HOST, PORT), Handler)
+    MIC.start()
     print(f"voicechain-ui listening on http://{HOST}:{PORT}", flush=True)
     try:
         server.serve_forever()

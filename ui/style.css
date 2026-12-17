@@ -70,6 +70,23 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
 .ledpreset .lname { font-weight: 600; font-size: 12.5px; }
 .ledpreset .ldesc { color: var(--muted); font-size: 11px; line-height: 1.3; margin-top: 2px; }
 
+.micpattern { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; }
+.micpattern button {
+  padding: 8px 6px; border-radius: 8px; cursor: pointer;
+  background: var(--panel-2); border: 1px solid var(--border-soft);
+  color: var(--text); font-family: inherit; font-size: 12px;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.micpattern button:hover:not(:disabled) { border-color: #443a63; }
+.micpattern button.active { border-color: #6d4a70; background: #261c33; }
+.micpattern button:disabled { opacity: 0.45; cursor: default; }
+.micstats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; }
+.micstat { background: var(--panel-2); border: 1px solid var(--border-soft); border-radius: 9px; padding: 8px 10px; }
+.micstat .mlabel { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+.micstat .mval { font-weight: 600; font-size: 15px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.micstat .mbar { height: 4px; border-radius: 3px; background: #2a2440; margin-top: 7px; overflow: hidden; }
+.micstat .mbar i { display: block; height: 100%; width: 0%; background: var(--accent); border-radius: 3px; transition: width 160ms ease; }
+
 .card {
   background: var(--panel);
   border: 1px solid var(--border-soft);

@@ -406,6 +406,80 @@ function render() {
   renderEq();
   renderComp();
   renderLim();
+  renderMic();
+}
+
+/* ---------------------------------------------------------------- microphone */
+
+function renderMic() {
+  const m = state.mic || { present: false, patterns: [], knob_modes: {} };
+  const status = $('#micStatus');
+  if (!m.present) {
+    status.textContent = 'Not connected';
+    status.className = 'pill small warn';
+  } else if (m.muted) {
+    status.textContent = 'Muted';
+    status.className = 'pill small warn';
+  } else {
+    status.textContent = 'Connected';
+    status.className = 'pill small on';
+  }
+
+  const box = $('#micPatterns');
+  box.innerHTML = '';
+  for (const p of (m.patterns || [])) {
+    const btn = h('button', m.pattern === p.id ? 'active' : '');
+    btn.type = 'button';
+    btn.textContent = p.name;
+    btn.disabled = !m.present;
+    btn.addEventListener('click', () => setMicPattern(p.id));
+    box.appendChild(btn);
+  }
+
+  const desc = $('#micPatternDesc');
+  if (!m.present) {
+    desc.textContent = 'QuadCast 2 S not detected on USB — connect it and make sure the udev rule is installed (see README).';
+  } else {
+    const p = (m.patterns || []).find((x) => x.id === m.pattern);
+    desc.textContent = p ? p.desc : '';
+  }
+
+  const setStat = (id, text, barId, pct) => {
+    $(id).textContent = text;
+    if (barId) $(barId).style.width = Math.max(0, Math.min(100, pct)) + '%';
+  };
+  setStat('#micGain', m.present ? `${m.gain}%` : '—', '#micGainBar', m.present ? m.gain : 0);
+  setStat('#micPlay', m.present ? `${m.playback_volume}%` : '—', '#micPlayBar', m.present ? m.playback_volume : 0);
+  const mixPct = m.present ? Math.round(m.mix * 100 / 6) : 0;
+  setStat('#micMix', m.present ? `${mixPct}%` : '—', '#micMixBar', mixPct);
+  $('#micHp').textContent = m.present ? (m.high_pass ? 'On' : 'Off') : '—';
+
+  const base = 'Front knob: press to cycle mic gain / headphone volume / monitor mix; hold 2 s to change the polar pattern.';
+  const kn = m.present && m.knob_mode && m.knob_modes ? m.knob_modes[m.knob_mode] : null;
+  $('#micKnobHint').textContent = kn ? `${base} Last adjusted: ${kn}.` : base;
+}
+
+async function setMicPattern(id) {
+  try {
+    const r = await api('/api/mic/pattern', { pattern: id });
+    state.mic = r.mic;
+    renderMic();
+    const p = (r.mic.patterns || []).find((x) => x.id === id);
+    if (p) setMsg(`Polar pattern: ${p.name}`, 'ok');
+  } catch (err) {
+    setMsg(err.message, 'err');
+  }
+}
+
+async function micLoop() {
+  try {
+    const r = await api('/api/mic');
+    if (JSON.stringify(r.mic) !== JSON.stringify(state.mic)) {
+      state.mic = r.mic;
+      renderMic();
+    }
+  } catch (err) { /* ignore */ }
+  setTimeout(micLoop, 800);
 }
 
 /* ---------------------------------------------------------------- lighting */
@@ -637,6 +711,7 @@ async function boot() {
     dirty = false;
     render();
     refreshLed(true);
+    micLoop();
     meterLoop();
     setInterval(refreshLight, 4000);
   } catch (err) {

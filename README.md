@@ -4,8 +4,11 @@ A system-wide microphone processing chain for Linux (PipeWire) that replaces wha
 HyperX NGENUITY does on Windows for the QuadCast 2 / 2 S / DuoCast: noise
 cancellation (DeepFilterNet3 or RNNoise), a voice EQ, compression and a safety
 limiter, exposed as a virtual microphone called **VoiceChain Mic** with
-switchable voice profiles — plus a local control panel (web GUI) to tune it and
-LED lighting presets for the QuadCast 2 S.
+switchable voice profiles — plus a local control panel (web GUI) to tune it,
+LED lighting presets for the QuadCast 2 S, and a live readout of the
+microphone's hardware state (polar pattern, mic gain, headphone volume, monitor
+mix, mute) with desktop notifications whenever the front knob or mute sensor
+changes something.
 
 It is fully rootless: everything lives in this folder, `~/.local/bin`, and
 `~/.config/`. No apt packages and no systemd system units; the optional QuadCast
@@ -50,10 +53,11 @@ terminal.
 | `voicechain_lib.py` | profile model + JSON → PipeWire config renderer |
 | `voicechain_ui.py`, `ui/` | local control panel server + single-page web UI |
 | `voicechain_led.py`, `led/` | QuadCast 2 S LED preset manager + the `led/qc2srgb` wrapper; presets in `led/presets/*.toml` |
+| `voicechain_mic.py` | QuadCast 2 S HID client + `MicMonitor` thread (state polling, knob events, notifications) inside the UI server |
 | `profiles/*.json` | profiles as JSON parameters (presets are read-only from the GUI; custom ones are saved here) |
 | `install.sh`, `scripts/` | rootless installer + plugin/LED fetchers |
 | `systemd/voicechain-ui.service.in`, `systemd/voicechain-led.service` | user units (control panel on port 17820, LED driver) |
-| `udev/99-quadcast2srgb.rules`, `desktop/voicechain.desktop` | user access to the LED controller (03f0:02b5) + "VoiceChain Control" launcher |
+| `udev/70-voicechain.rules`, `desktop/voicechain.desktop` | user access to the QuadCast 2 S HID interfaces (03f0:02b5 + 03f0:0d84) + "VoiceChain Control" launcher |
 | `LICENSE`, `THIRD_PARTY_NOTICES.md` | MIT license + third-party plugin licenses |
 
 Requires PipeWire with the user `filter-chain.service` (tested on PipeWire 1.6.2,
@@ -73,6 +77,8 @@ voicechain off                  # disable the virtual microphone
 voicechain led list             # QuadCast 2 S lighting presets
 voicechain led use aurora       # switch LED preset (synthwave, pulse, aurora, ember, ice, indigo, off)
 voicechain led status           # LED preset / service / controller / udev state
+voicechain mic status           # QuadCast 2 S: polar pattern, gain, headphone volume, monitor mix, mute
+voicechain mic pattern cardioid # set the hardware polar pattern (cardioid|omnidirectional|stereo|bidirectional)
 voicechain                      # same as status
 ```
 
@@ -96,11 +102,18 @@ login), and has:
 - **EQ**: enable/disable, high-pass frequency, and any number of bands (type,
   frequency, gain, Q; add/remove).
 - **Compressor** and **Limiter**: enable/disable and all parameters.
-- **Microphone**: pick the physical input source; toggle **Use VoiceChain as
+- **Input source**: pick the physical input source; toggle **Use VoiceChain as
   system default input**.
 - **Meters**: live input (physical mic) and output (VoiceChain Mic) dBFS bars.
   The meter uses short-lived `pw-record --raw` streams that start when the page
   is open and stop 5 s after it closes.
+- **Microphone** (QuadCast 2 S): four polar-pattern buttons — clicking one sends
+  the hardware command and the active one highlights — plus live readouts for
+  mic gain, headphone volume, monitor mix and the high-pass filter, and the
+  control the front knob adjusted last. GNOME notifications announce polar
+  pattern, mute, gain, headphone-volume, monitor-mix and high-pass changes, so
+  knob use is visible even while a VoiceChain lighting preset drives the LED
+  ring. The status pill shows `Connected` / `Muted` / `Not connected`.
 - **Lighting** (QuadCast 2 S): seven LED presets as colour-swatch tiles
   (`synthwave`, `pulse`, `aurora`, `ember`, `ice`, `indigo`, `off`). Clicking one
   writes `~/.config/voicechain/led-active.toml` and restarts
@@ -108,8 +121,9 @@ login), and has:
   / `Not installed`.
 
 The UI was exercised end-to-end in a browser (profile switch, slider edit, Apply
-as custom profile, delete, default toggle, meters, lighting preset switch) and
-checked at 1240 px and 800 px viewport widths with no overflow.
+as custom profile, delete, default toggle, meters, lighting preset switch,
+polar-pattern switch) and checked at 1240 px and 800 px viewport widths with no
+overflow.
 
 Optional friendly URL `http://voicechain` (needs root, mirrors the vox/tune setup):
 
@@ -155,13 +169,56 @@ and polls for the controller every 2 s, so the queued preset applies as soon as
 the microphone is plugged in. Choosing a preset copies it to `led-active.toml`
 and restarts the service.
 
-The one root step for LED access (lets your user open the hidraw controller via
-`uaccess`; skip if the `quadcast2srgb` package already installed it):
+The one root step for HID access (lets your user open both QuadCast 2 S hidraw
+devices via `uaccess` + `plugdev`; skip if the rule is already installed). The
+rule is numbered `70-*` on purpose: systemd runs the `uaccess` builtin in
+`73-seat-late.rules`, so a `99-*` rule is too late and never gets an ACL:
 
 ```bash
-sudo install -m 644 ~/Documents/voicechain/udev/99-quadcast2srgb.rules /etc/udev/rules.d/
+sudo install -m 644 ~/Documents/voicechain/udev/70-voicechain.rules /etc/udev/rules.d/
+sudo rm -f /etc/udev/rules.d/99-quadcast2srgb.rules
 sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=hidraw
 ```
+
+### Microphone state, polar pattern & knob feedback (QuadCast 2 S)
+
+The QuadCast 2 S has **two** on-device "mode" concepts, and with a lighting
+preset driving the LED ring neither is obvious:
+
+- **Front knob**: a **press** cycles the knob's adjustment mode
+  (mic gain → headphone volume → monitor mix; the two tiny icons above the knob
+  show mic-only / headset-only / both), a **turn** changes the level.
+  Headphone volume and monitor mix do nothing unless headphones are plugged
+  into the mic's 3.5 mm jack — without them only mic gain is active.
+- **Polar pattern**: **hold** the knob ~2 s to cycle cardioid → omnidirectional
+  → stereo → bidirectional. The ring normally shows the pattern for 3 s, then
+  returns to the lighting effect — which a 30 Hz LED preset overwrites.
+
+VoiceChain talks to the microphone's vendor HID interface (`03f0:0d84`,
+report ID `0x77`, 63-byte payload) using the command set reverse-engineered by
+[OpenHyperX](https://github.com/chase-irql/OpenHyperX). It reads, every 0.4 s:
+
+| quantity | get cmd | set cmd | notes |
+| --- | --- | --- | --- |
+| polar pattern | `0x85` | `0x05` | raw 0 bidirectional, 1 cardioid, 2 omnidirectional, 3 stereo |
+| mute | `0x86` | `0x06` | tap-to-mute sensor on top of the mic |
+| high-pass filter | `0x87` | `0x07` | |
+| mic gain | `0x88` | `0x08` | 0–100 %, the knob's gain mode |
+| headphone volume | `0x89` | — | 0–100 %, USB playback volume, the knob's headphone mode |
+| monitor mix | `0x8A` | `0x0A` | 0–6, the knob's monitor-mix mode |
+
+Knob and button changes arrive as `0x77 <set-id> <value>` reports. `MicMonitor`
+(in `voicechain_ui.py`) owns the hidraw handle, polls the state, keeps
+`~/.config/voicechain/mic-state.json` fresh, infers which control the knob last
+changed (`knob_mode`) and raises a GNOME notification
+(`notify-send`, same-key so it replaces itself) on every change. The control
+panel's **Microphone** card and `voicechain mic status` show the same data.
+
+HID access needs both QuadCast 2 S interfaces (the `02b5` LED controller **and**
+the `0d84` audio device HID). The udev rule must be numbered **before** 73 —
+systemd applies `uaccess` in `73-seat-late.rules`, so a `99-*` rule sets the
+tag in the udev database but never gets an ACL. `udev/70-voicechain.rules` sets
+`uaccess` and a `plugdev` fallback for both IDs.
 
 ### After plugging in the QuadCast
 
@@ -170,6 +227,7 @@ voicechain devices                 # find the new source, confirm it is the defa
 voicechain use voice-studio        # binds to the current default source
 voicechain default on              # optional: system-wide default
 voicechain led status              # LED preset / controller state (03f0:02b5)
+voicechain mic status              # polar pattern, gain, headphone volume, monitor mix, mute
 ```
 
 If the mic is not the default yet, set it in GNOME Settings → Sound → Input, or
@@ -201,13 +259,27 @@ against the designed biquad curve (HPF 80 Hz + −2 dB @ 250 Hz + +2.5 dB @ 3.5 
 from 60 Hz to 16 kHz (RMS deviation 0.00 dB).
 
 **GUI/API:** `/api/state`, `/api/use`, `/api/apply`, `/api/delete`,
-`/api/default`, `/api/meter`, `/api/led` and `/api/led/use` were called directly
-and through the page; `voicechain-ui.service` is enabled and running;
-`ui/app.js` passes `node --check`. Lighting preset switching updates
-`led-active.toml` and restarts `voicechain-led.service`; the presets were
-validated as TOML against the quadcast2srgb display schema. Actual LED output
-was not verified here because the QuadCast 2 S controller was not connected yet
-(the service waits for it and applies the queued preset on hotplug).
+`/api/default`, `/api/meter`, `/api/led`, `/api/led/use`, `/api/mic` and
+`/api/mic/pattern` were called directly and through the page;
+`voicechain-ui.service` is enabled and running; `ui/app.js` passes `node --check`.
+Lighting preset switching updates `led-active.toml` and restarts
+`voicechain-led.service`; the presets were validated as TOML against the
+quadcast2srgb display schema. With the QuadCast 2 S attached,
+`voicechain-led.service` completed its handshake and opened `hidraw17` (sender
+thread started); the colours on the ring were not judged by eye here.
+
+**QuadCast 2 S HID (measured on hardware):** queries returned cardioid /
+omnidirectional, unmuted, high-pass off, gain 80→94, headphone volume 36 %,
+mix 3. Switching to Stereo through `POST /api/mic/pattern` and to
+Omnidirectional through `voicechain mic pattern omnidirectional` both took
+effect and read back correctly; page clicks matched. Turning the front knob in
+gain mode changed gain 80→94 and the monitor recorded `knob_mode: "gain"`; the
+hold-for-pattern action emitted `77 05 02` and updated the state to
+Omnidirectional. `notify-send` is present and exits 0. With no headphones in
+the 3.5 mm jack (`Headphone - Output Jack = off`), pressing the knob three times
+produced no HID report or state change — the headphone/mix modes are inactive
+without headphones, so the UI labels `knob_mode` as "last adjusted" rather than
+claiming the current mode.
 
 ## Notes / limitations
 
@@ -235,6 +307,18 @@ was not verified here because the QuadCast 2 S controller was not connected yet
   OpenRGB, the standalone `quadcast2srgb.service`); the installer retires an old
   `quadcast2srgb.service` if it finds one. Without the udev rule the service runs
   but cannot open the controller, and the UI shows the warning.
+- The microphone state card and notifications need the `70-voicechain.rules`
+  udev rule for both `03f0:02b5` (LED controller) and `03f0:0d84` (audio device
+  HID). Without it the card shows `Not connected` even though the mic captures
+  audio fine.
+- The front knob's *adjustment mode* (mic gain / headphone / monitor mix) is not
+  reported over HID — the device exposes the resulting values, not the selected
+  mode. VoiceChain therefore shows all three live values and marks which one the
+  knob changed last; pressing the knob without headphones changes nothing (the
+  headphone and mix modes need a 3.5 mm headphone plugged into the mic). Polar
+  pattern, mute and high-pass are reported explicitly and arrive as events.
+- `0x89` (headphone volume) is the microphone's own 0–100 scale, not the raw USB
+  PCM value; `0x8A` (monitor mix) is a small 0–6 scale (displayed as %).
 
 ## Files
 
@@ -244,12 +328,13 @@ voicechain/
 ├── voicechain              # CLI (symlinked to ~/.local/bin/voicechain)
 ├── voicechain_lib.py       # JSON schema, profile store, config renderer
 ├── voicechain_led.py       # QuadCast 2 S LED preset manager
+├── voicechain_mic.py       # QuadCast 2 S HID client + MicMonitor (state, events, notifications)
 ├── voicechain_ui.py        # control-panel server (stdlib http.server, :17820)
 ├── ui/                     # index.html, style.css, app.js, favicon.svg, favicon-32/180/512.png, favicon.ico
 ├── led/                    # qc2srgb wrapper + presets/*.toml (bin/, lib/ fetched by installer)
 ├── systemd/voicechain-ui.service.in
 ├── systemd/voicechain-led.service
-├── udev/99-quadcast2srgb.rules   # uaccess rule for the LED controller (03f0:02b5)
+├── udev/70-voicechain.rules      # uaccess/plugdev rule for 03f0:02b5 + 03f0:0d84 hidraw
 ├── desktop/voicechain.desktop
 ├── deploy/nginx-voicechain.conf   # optional http://voicechain vhost
 ├── lib/                    # third-party LADSPA plugins, fetched by the installer (not committed)
@@ -267,7 +352,8 @@ voicechain/
 
 Active configs: `~/.config/pipewire/filter-chain.conf.d/90-voicechain.conf`
 (audio, regenerated on every apply) and `~/.config/voicechain/led-active.toml`
-(LED preset).
+(LED preset). `~/.config/voicechain/mic-state.json` caches the last QuadCast 2 S
+state for `voicechain mic status`.
 Logs: `journalctl --user -u filter-chain.service -f`,
 `journalctl --user -u voicechain-ui.service -f` and
 `journalctl --user -u voicechain-led.service -f`.
@@ -292,6 +378,6 @@ voicechain default off 2>/dev/null || true
 voicechain off
 rm -f ~/.local/bin/voicechain ~/.local/bin/qc2srgb
 rm -rf ~/.config/voicechain ~/Documents/voicechain
-sudo rm -f /etc/udev/rules.d/99-quadcast2srgb.rules   # if you installed it
+sudo rm -f /etc/udev/rules.d/70-voicechain.rules /etc/udev/rules.d/99-quadcast2srgb.rules  # if installed
 sudo udevadm control --reload-rules
 ```

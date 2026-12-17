@@ -491,6 +491,8 @@ function renderLed() {
   const pill = $('#ledStatus');
   if (!led.available) {
     pill.textContent = 'Not installed'; pill.className = 'pill small warn';
+  } else if (led.active === 'original') {
+    pill.textContent = 'Original'; pill.className = 'pill small on';
   } else if (led.device_present && led.service_active) {
     pill.textContent = 'Connected'; pill.className = 'pill small on';
   } else if (led.device_present) {
@@ -518,9 +520,11 @@ function renderLed() {
   if (!led.available) {
     hint.textContent = 'LED controller not installed — run ./install.sh to fetch quadcast2srgb and enable the lighting service.';
   } else if (!led.udev_rule_installed) {
-    hint.textContent = 'udev rule 99-quadcast2srgb.rules is not installed, so your user cannot open the QuadCast 2 S controller. See README.';
+    hint.textContent = 'udev rule 70-voicechain.rules is not installed, so your user cannot open the QuadCast 2 S controller. See README.';
   } else if (!led.device_present) {
     hint.textContent = 'No QuadCast 2 S controller on USB yet. Pick a preset — it applies as soon as the mic is plugged in.';
+  } else if (led.active === 'original') {
+    hint.textContent = 'Original lighting — the microphone\'s built-in effects, VU meter and mute/pattern display. The software LED service is off; pick a preset to override it.';
   } else if (!led.service_active) {
     hint.textContent = 'Pick a preset to start the LED service.';
   } else {

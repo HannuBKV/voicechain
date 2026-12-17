@@ -5,10 +5,11 @@ HyperX NGENUITY does on Windows for the QuadCast 2 / 2 S / DuoCast: noise
 cancellation (DeepFilterNet3 or RNNoise), a voice EQ, compression and a safety
 limiter, exposed as a virtual microphone called **VoiceChain Mic** with
 switchable voice profiles — plus a local control panel (web GUI) to tune it,
-LED lighting presets for the QuadCast 2 S, and a live readout of the
-microphone's hardware state (polar pattern, mic gain, headphone volume, monitor
-mix, mute) with desktop notifications whenever the front knob or mute sensor
-changes something.
+LED lighting presets for the QuadCast 2 S (default: **Original**, the
+microphone's own built-in lighting), and a live readout of the microphone's
+hardware state (polar pattern, mic gain, headphone volume, monitor mix, mute)
+with desktop notifications whenever the front knob or mute sensor changes
+something.
 
 It is fully rootless: everything lives in this folder, `~/.local/bin`, and
 `~/.config/`. No apt packages and no systemd system units; the optional QuadCast
@@ -34,12 +35,14 @@ cd ~/Documents/voicechain
 `install.sh` downloads the third-party LADSPA plugins into `lib/` and the
 optional QuadCast 2 S LED controller (`quadcast2srgb`) into `led/` (neither is
 committed — see `THIRD_PARTY_NOTICES.md`), symlinks `voicechain` (and `qc2srgb`)
-into `~/.local/bin`, installs and starts the `voicechain-ui.service` and
-`voicechain-led.service` user units plus the **VoiceChain Control** desktop
-launcher. If the LED udev rule is missing it prints the one `sudo` command to
-install it. Then open **http://127.0.0.1:17820** and pick a profile;
-`voicechain use voice-studio` and `voicechain led use aurora` do the same from a
-terminal.
+into `~/.local/bin`, installs and starts the `voicechain-ui.service` user unit,
+installs `voicechain-led.service` (left disabled: lighting defaults to
+**Original**, the mic's own built-in effects), and installs the **VoiceChain
+Control** desktop launcher. If the udev rule is missing it prints the one
+`sudo` command to install it. Then open **http://127.0.0.1:17820** and pick a
+profile; `voicechain use voice-studio` and `voicechain led use aurora` do the
+same from a terminal (`voicechain led use original` returns to the built-in
+lighting).
 
 ## What is in the box
 
@@ -74,8 +77,9 @@ voicechain status               # active profile, mic, virtual source
 voicechain default on           # make VoiceChain Mic the GNOME/PipeWire default input
 voicechain default off          # restore the previous default input
 voicechain off                  # disable the virtual microphone
-voicechain led list             # QuadCast 2 S lighting presets
-voicechain led use aurora       # switch LED preset (synthwave, pulse, aurora, ember, ice, indigo, off)
+voicechain led list             # QuadCast 2 S lighting presets (original first, the default)
+voicechain led use aurora       # switch LED preset (original, synthwave, pulse, aurora, ember, ice, indigo, off)
+voicechain led use original     # release the LEDs back to the mic's built-in lighting (stops the LED service)
 voicechain led status           # LED preset / service / controller / udev state
 voicechain mic status           # QuadCast 2 S: polar pattern, gain, headphone volume, monitor mix, mute
 voicechain mic pattern cardioid # set the hardware polar pattern (cardioid|omnidirectional|stereo|bidirectional)
@@ -114,16 +118,21 @@ login), and has:
   pattern, mute, gain, headphone-volume, monitor-mix and high-pass changes, so
   knob use is visible even while a VoiceChain lighting preset drives the LED
   ring. The status pill shows `Connected` / `Muted` / `Not connected`.
-- **Lighting** (QuadCast 2 S): seven LED presets as colour-swatch tiles
-  (`synthwave`, `pulse`, `aurora`, `ember`, `ice`, `indigo`, `off`). Clicking one
-  writes `~/.config/voicechain/led-active.toml` and restarts
-  `voicechain-led.service`; the status pill shows `Connected` / `Waiting for mic`
-  / `Not installed`.
+- **Lighting** (QuadCast 2 S): eight tiles — **Original** first and active by
+  default, then the software presets (`synthwave`, `pulse`, `aurora`, `ember`,
+  `ice`, `indigo`, `off`) with colour-swatch tiles. **Original** stops and
+  disables `voicechain-led.service` and removes `led-active.toml`, releasing the
+  controller so the microphone's firmware runs its own lighting, VU meter,
+  mute-dark ring and 3 s polar-pattern display. Clicking a software preset
+  writes `~/.config/voicechain/led-active.toml`, enables and restarts the
+  service. The status pill shows `Original` / `Connected` / `Waiting for mic` /
+  `Not installed`.
 
 The UI was exercised end-to-end in a browser (profile switch, slider edit, Apply
 as custom profile, delete, default toggle, meters, lighting preset switch,
 polar-pattern switch) and checked at 1240 px and 800 px viewport widths with no
-overflow.
+overflow. The Lighting card now starts with **Original** active; clicking
+Synthwave switches the service on and clicking Original switches it off again.
 
 Optional friendly URL `http://voicechain` (needs root, mirrors the vox/tune setup):
 
@@ -152,22 +161,31 @@ copying an existing JSON file or saving one from the GUI.
 LED control uses [quadcast2srgb](https://github.com/MuffinMario/quadcast2Srgb)
 (MIT, fetched by the installer) and talks to the microphone's separate LED
 controller (`03f0:02b5`, distinct from the `03f0:0d84` audio device). Presets
-live in `led/presets/*.toml`:
+live in `led/presets/*.toml`, and **Original** is the default: the LED service
+is installed but disabled and `led-active.toml` is absent, so the firmware
+controls the ring on its own (default effects, VU meter, dark ring on mute,
+polar-pattern display for 3 s, and the mode-indicator icons). Because
+`quadcast2srgb` resends frames continuously and nothing is stored in firmware,
+stopping the service makes the mic fall back to this built-in behaviour.
 
 | preset | look |
 | --- | --- |
-| `synthwave` **(default)** | Slow, dim drift through deep purple, violet and dark magenta |
+| **`original` (default)** | Microphone's built-in lighting, VU meter and mute/pattern display — software LED service off |
+| `synthwave` | Slow, dim drift through deep purple, violet and dark magenta |
 | `pulse` | One dim magenta hue breathing slowly |
 | `aurora` | Slow drift through deep teal, midnight blue and violet |
 | `ember` | Warm drift through dark red, amber and deep plum |
 | `ice` | Cool drift through dark cyan and steel blue |
-| `indigo` | Upstream default: indigo-to-blue breathing pulse |
+| `indigo` | Upstream quadcast2srgb default: indigo-to-blue breathing pulse |
 | `off` | All LEDs dark |
 
 `voicechain-led.service` runs `qc2srgb --config ~/.config/voicechain/led-active.toml`
 and polls for the controller every 2 s, so the queued preset applies as soon as
-the microphone is plugged in. Choosing a preset copies it to `led-active.toml`
-and restarts the service.
+the microphone is plugged in. Choosing a software preset copies it to
+`led-active.toml`, enables the service and restarts it. Choosing **Original**
+deletes `led-active.toml` and runs `systemctl --user disable --now
+voicechain-led.service`, so it stays off across reboots until a software preset
+is picked again (CLI, panel, or `voicechain led use <preset>`).
 
 The one root step for HID access (lets your user open both QuadCast 2 S hidraw
 devices via `uaccess` + `plugdev`; skip if the rule is already installed). The
@@ -264,9 +282,12 @@ from 60 Hz to 16 kHz (RMS deviation 0.00 dB).
 `voicechain-ui.service` is enabled and running; `ui/app.js` passes `node --check`.
 Lighting preset switching updates `led-active.toml` and restarts
 `voicechain-led.service`; the presets were validated as TOML against the
-quadcast2srgb display schema. With the QuadCast 2 S attached,
-`voicechain-led.service` completed its handshake and opened `hidraw17` (sender
-thread started); the colours on the ring were not judged by eye here.
+quadcast2srgb display schema. With the QuadCast 2 S attached, selecting a
+software preset (e.g. Pulse) enabled and started `voicechain-led.service` and
+`qc2srgb` opened the controller; selecting **Original** deleted
+`led-active.toml`, stopped `qc2srgb`, disabled the unit (`disabled`/`inactive`)
+and the panel showed `Original` active. The colours on the ring were not judged
+by eye here.
 
 **QuadCast 2 S HID (measured on hardware):** queries returned cardioid /
 omnidirectional, unmuted, high-pass off, gain 80→94, headphone volume 36 %,
@@ -307,6 +328,10 @@ claiming the current mode.
   OpenRGB, the standalone `quadcast2srgb.service`); the installer retires an old
   `quadcast2srgb.service` if it finds one. Without the udev rule the service runs
   but cannot open the controller, and the UI shows the warning.
+- Default LED mode is **Original**: `voicechain-led.service` is disabled and
+  `led-active.toml` does not exist; the mic firmware shows its own lighting and
+  indicators. The udev rule is still required for the Microphone card (polar
+  pattern etc.) and for any software preset you select later.
 - The microphone state card and notifications need the `70-voicechain.rules`
   udev rule for both `03f0:02b5` (LED controller) and `03f0:0d84` (audio device
   HID). Without it the card shows `Not connected` even though the mic captures

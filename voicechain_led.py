@@ -32,6 +32,13 @@ UDEV_RULES = (
 
 PRESETS: list[dict] = [
     {
+        "id": "original",
+        "name": "Original",
+        "desc": "Microphone's built-in lighting, VU meter and mute/pattern display (no software control)",
+        "colors": ["#1e5fd1", "#7a3fd6", "#e0469a", "#f2a541", "#2ec4b6"],
+        "file": None,
+    },
+    {
         "id": "synthwave",
         "name": "Synthwave Drift",
         "desc": "Slow, dim drift through deep purple, violet and dark magenta",
@@ -141,13 +148,17 @@ def _service_active(name: str) -> bool:
 
 
 def active_preset_id() -> str | None:
+    # No active config = software LED control released -> the microphone runs
+    # its own (Original) lighting.
     if not ACTIVE.is_file():
-        return None
+        return "original" if _installed() else None
     try:
         text = ACTIVE.read_text()
     except OSError:
         return None
     for preset in PRESETS:
+        if not preset["file"]:
+            continue
         path = PRESET_DIR / preset["file"]
         try:
             if path.read_text() == text:
@@ -177,13 +188,28 @@ def status() -> dict:
 
 
 def apply(preset_id: str) -> dict:
-    """Copy a preset to the active config and (re)start the LED service."""
+    """Apply an LED preset: Original releases the controller, others restart the service."""
     preset = _preset(preset_id)
     if not _installed():
         raise RuntimeError(
             "LED controller is not installed; run ./install.sh (it fetches quadcast2srgb) "
             "or check that voicechain-led.service and ~/.local/bin/qc2srgb exist"
         )
+
+    if preset["id"] == "original":
+        # Release hidraw: qc2srgb resends frames continuously, so once it stops
+        # the firmware falls back to its own lighting (rainbow, VU meter, mute
+        # and polar-pattern display).  Disable so it stays released on reboot.
+        if ACTIVE.exists() or ACTIVE.is_symlink():
+            ACTIVE.unlink()
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        result = _run(["systemctl", "--user", "disable", "--now", SERVICE], timeout=20)
+        if result.returncode != 0 and _service_active(SERVICE):
+            detail = (result.stderr or result.stdout).strip()
+            raise RuntimeError(f"could not stop {SERVICE}: {detail}")
+        time.sleep(0.2)
+        return status()
+
     source = PRESET_DIR / preset["file"]
     if not source.is_file():
         raise FileNotFoundError(f"preset file missing: {source}")

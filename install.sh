@@ -39,9 +39,9 @@ if [ -x "$ROOT/led/bin/qc2srgb" ] && [ -x "$ROOT/led/qc2srgb" ]; then
     ln -sfn "$ROOT/led/qc2srgb" "$HOME/.local/bin/qc2srgb"
     install -m 644 "$ROOT/systemd/voicechain-led.service" "$HOME/.config/systemd/user/voicechain-led.service"
     install -d "$HOME/.config/voicechain"
-    if [ ! -f "$HOME/.config/voicechain/led-active.toml" ]; then
-        install -m 644 "$ROOT/led/presets/synthwave.toml" "$HOME/.config/voicechain/led-active.toml"
-    fi
+    # Default lighting is Original (the mic's own built-in effects): no
+    # led-active.toml is seeded, and the LED daemon stays disabled until a
+    # software preset is chosen (which writes led-active.toml).
     # Retire the standalone quadcast2srgb.service if present: two pollers would
     # fight over the controller when the microphone is plugged in.
     if [ -f "$HOME/.config/systemd/user/quadcast2srgb.service" ]; then
@@ -52,8 +52,12 @@ fi
 systemctl --user daemon-reload
 systemctl --user enable --now voicechain-ui.service
 if [ "$LED_OK" = 1 ]; then
-    systemctl --user enable voicechain-led.service >/dev/null 2>&1 || true
-    systemctl --user restart voicechain-led.service || true
+    if [ -f "$HOME/.config/voicechain/led-active.toml" ]; then
+        systemctl --user enable voicechain-led.service >/dev/null 2>&1 || true
+        systemctl --user restart voicechain-led.service || true
+    else
+        systemctl --user disable --now voicechain-led.service >/dev/null 2>&1 || true
+    fi
 fi
 
 if ! systemctl --user is-active --quiet filter-chain.service; then
@@ -71,6 +75,7 @@ fi
 
 echo
 echo "VoiceChain installed:"
-echo "  CLI      voicechain list | voicechain use voice-studio | voicechain led use aurora"
+echo "  CLI      voicechain list | voicechain use voice-studio | voicechain led use original"
 echo "  Control  http://127.0.0.1:17820  (or 'VoiceChain Control' in your app menu)"
+echo "  Lighting defaults to Original (the mic's own effects); pick a preset in the panel to override."
 echo "  Profiles are stored in $ROOT/profiles/*.json; logs: journalctl --user -u voicechain-ui.service -f"

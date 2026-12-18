@@ -189,12 +189,12 @@ stopping the service makes the mic fall back to this built-in behaviour.
 | preset | look |
 | --- | --- |
 | **`original` (default)** | Microphone's built-in lighting, VU meter and mute/pattern display — software LED service off |
-| `synthwave` | Slow, dim drift through deep purple, violet and dark magenta |
-| `pulse` | One dim magenta hue breathing slowly |
-| `aurora` | Slow drift through deep teal, midnight blue and violet |
-| `ember` | Warm drift through dark red, amber and deep plum |
-| `ice` | Cool drift through dark cyan and steel blue |
-| `indigo` | Upstream quadcast2srgb default: indigo-to-blue breathing pulse |
+| `synthwave` | Colorful neon drift: violet → magenta → hot pink → electric blue (~17 s loop, full brightness) |
+| `pulse` | Vivid magenta-violet hue breathing fully bright ↔ dim (~5 s cycle) |
+| `aurora` | Teal → cyan → violet → green drift (~17 s loop, full brightness) |
+| `ember` | Orange → amber → gold → crimson drift (~17 s loop, full brightness) |
+| `ice` | Cyan → ice blue → electric blue drift (~17 s loop, full brightness) |
+| `indigo` | Indigo → electric blue → violet drift (~15 s loop, full brightness) |
 | `off` | All LEDs dark |
 
 `voicechain-led.service` runs `qc2srgb --config ~/.config/voicechain/led-active.toml`

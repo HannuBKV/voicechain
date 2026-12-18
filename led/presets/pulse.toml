@@ -1,9 +1,9 @@
-# Slow Breath - one dim magenta hue breathing slowly.
+# Slow Breath - a vivid magenta-violet hue breathing in and out.
 startup-display = "Breath"
 
 [[display]]
 type = "pulse"
 name = "Breath"
-color = "#6b1664"
-pulse-speed = 0.012
+color = "#e02bff"
+pulse-speed = 0.02
 bezier = [0.37, 0.0, 0.63, 1.0]

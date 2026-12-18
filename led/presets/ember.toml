@@ -1,9 +1,9 @@
-# Ember - slow warm drift through dark red, amber and deep plum.
+# Ember - bright drift through orange, amber, gold and crimson.
 startup-display = "Ember"
 
 [[display]]
 type = "transition"
 name = "Ember"
-transition-colors = ["#2a0b0a", "#5a1a0c", "#3a0f18", "#1c0a12"]
-transition-speed = 0.0018
+transition-colors = ["#ff3d1f", "#ff9a1f", "#ffc24a", "#d61f5c"]
+transition-speed = 0.012
 bezier = [0.42, 0.0, 0.58, 1.0]

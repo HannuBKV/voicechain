@@ -1,9 +1,9 @@
-# Aurora - slow drift through deep teal, midnight blue and violet.
+# Aurora - bright drift through teal, cyan, violet and green.
 startup-display = "Aurora"
 
 [[display]]
 type = "transition"
 name = "Aurora"
-transition-colors = ["#08262e", "#11304f", "#2a1a56", "#0d2038"]
-transition-speed = 0.0016
+transition-colors = ["#00e6b8", "#00b3ff", "#7c5cff", "#2effa8"]
+transition-speed = 0.012
 bezier = [0.42, 0.0, 0.58, 1.0]
